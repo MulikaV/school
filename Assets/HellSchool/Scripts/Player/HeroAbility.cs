@@ -41,9 +41,16 @@ namespace HellSchool
         {
             var p = GetComponent<PlayerController>();
             if (p.Hidden) return false;
-            Vector3 pos = transform.position + transform.forward * 0.7f + Vector3.up * 0.1f;
+            Vector3 dir = transform.forward;
+            // never spawn the car on the other side of a wall
+            if (Physics.Raycast(transform.position + Vector3.up * 0.2f, dir, 1.0f, Layout.SightMask, QueryTriggerInteraction.Ignore))
+                dir = -dir;
+            float ahead = Physics.Raycast(transform.position + Vector3.up * 0.2f, dir, 1.0f, Layout.SightMask, QueryTriggerInteraction.Ignore) ? 0f : 0.7f;
+            Vector3 pos = transform.position + dir * ahead + Vector3.up * 0.1f;
             var car = new GameObject("RC Car");
-            car.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(transform.forward, Vector3.up));
+            var builder = GameManager.I != null ? GameManager.I.Builder : null;
+            if (builder != null && builder.LevelRoot != null) car.transform.SetParent(builder.LevelRoot, true); // dies with the level on restart
+            car.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(dir, Vector3.up));
             car.AddComponent<RcCar>();
             GameManager.I?.Toast("Машинка поехала!");
             return true;

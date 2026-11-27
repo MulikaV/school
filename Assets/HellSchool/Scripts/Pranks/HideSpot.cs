@@ -9,7 +9,8 @@ namespace HellSchool
         public Vector3 facing = Vector3.forward;
 
         public Vector3 InsidePosition => new Vector3(transform.position.x, 0f, transform.position.z);
-        public Vector3 PeekCameraPosition => transform.position + facing.normalized * 0.15f + Vector3.up * 1.55f;
+        /// <summary>Just outside the locker door (inside the box the outline pass would draw dark faces).</summary>
+        public Vector3 PeekCameraPosition => InsidePosition + facing.normalized * 0.4f + Vector3.up * 1.55f;
 
         public override bool CanInteract(PlayerController player) => !player.Hidden;
 

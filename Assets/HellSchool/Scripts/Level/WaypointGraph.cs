@@ -36,7 +36,8 @@ namespace HellSchool
 
         static bool Clear(Vector3 a, Vector3 b)
         {
-            Vector3 from = a + Vector3.up * 1.0f, to = b + Vector3.up * 1.0f;
+            // low ray: desks, tables and the fountain (all under 1 m) must block a straight walk
+            Vector3 from = a + Vector3.up * 0.4f, to = b + Vector3.up * 0.4f;
             Vector3 d = to - from;
             float len = d.magnitude;
             if (len < 0.01f) return true;

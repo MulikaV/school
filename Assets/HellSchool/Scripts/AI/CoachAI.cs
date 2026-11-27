@@ -71,7 +71,9 @@ namespace HellSchool
         {
             block = CoachRoutine.For(p.kind);
             actIndex = -1;
-            forced.Clear();
+            // a busy coach (investigating, reacting...) picks up the new period's list when he resumes;
+            // queued forced steps (the panic run to the fountain) are kept
+            if (CurrentMode != Mode.Routine) act = null;
             if (p.kind == PeriodKind.Class && GameClock.I.CurrentIndex > 0) Say("Звонок! Все по местам!", 2.5f);
             else if (p.kind == PeriodKind.Passing) Say("Перемена! Шагом, не бегом!", 2.5f);
             if (CurrentMode == Mode.Routine) NextActivity();

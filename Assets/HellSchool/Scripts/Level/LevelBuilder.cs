@@ -40,13 +40,22 @@ namespace HellSchool
             Build();
         }
 
-        public void Restart() => StartCoroutine(RestartRoutine());
+        public Transform LevelRoot => root;
+        bool restarting;
+
+        public void Restart()
+        {
+            if (restarting) return;
+            restarting = true;
+            StartCoroutine(RestartRoutine());
+        }
 
         IEnumerator RestartRoutine()
         {
             if (root != null) Destroy(root.gameObject);
             yield return null; // let Unity finish destroying the old level
             Build();
+            restarting = false;
         }
 
         public void Build()
