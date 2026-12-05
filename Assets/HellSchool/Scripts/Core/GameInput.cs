@@ -8,6 +8,7 @@ namespace HellSchool
     /// <summary>
     /// One place for all controls. Works with both the legacy Input Manager
     /// and the new Input System package, whichever backend the project uses.
+    /// Mouse clicks and touches are exposed through the same pointer API.
     /// </summary>
     public static class GameInput
     {
@@ -26,25 +27,35 @@ namespace HellSchool
             }
         }
 
-        public static Vector2 Look
+        public static bool Run => Held(Key.LeftShift) || Held(Key.RightShift);
+        public static bool Interact => Down(Key.E);
+        public static bool Pause => Down(Key.Escape);
+        public static bool Restart => Down(Key.R);
+
+        /// <summary>True on the frame the left mouse button or a finger went down.</summary>
+        public static bool PointerDown
         {
             get
             {
                 var m = Mouse.current;
-                return m == null ? Vector2.zero : m.delta.ReadValue() * 0.1f;
+                if (m != null && m.leftButton.wasPressedThisFrame) return true;
+                var t = Touchscreen.current;
+                return t != null && t.primaryTouch.press.wasPressedThisFrame;
             }
         }
 
-        public static bool Run => Held(Key.LeftShift) || Held(Key.RightShift);
-        public static bool CrouchToggle => Down(Key.C) || Down(Key.LeftCtrl);
-        public static bool Interact => Down(Key.E);
-        public static bool Ability => Down(Key.Q);
-        public static bool FastForward => Held(Key.T);
-        public static bool Pause => Down(Key.Escape);
-        public static bool Restart => Down(Key.R);
-        public static bool Help => Down(Key.F1) || Down(Key.H);
-        public static bool ChooseLeo => Down(Key.Digit1) || Down(Key.Numpad1);
-        public static bool ChooseZoe => Down(Key.Digit2) || Down(Key.Numpad2);
+        /// <summary>Screen position (pixels) of the active touch, otherwise of the mouse.</summary>
+        public static Vector2 PointerScreenPosition
+        {
+            get
+            {
+                var t = Touchscreen.current;
+                if (t != null && (t.primaryTouch.press.isPressed || t.primaryTouch.press.wasPressedThisFrame || t.primaryTouch.press.wasReleasedThisFrame))
+                    return t.primaryTouch.position.ReadValue();
+                var m = Mouse.current;
+                return m != null ? m.position.ReadValue() : Vector2.zero;
+            }
+        }
 #else
         public static Vector2 Move
         {
@@ -56,17 +67,30 @@ namespace HellSchool
             }
         }
 
-        public static Vector2 Look => new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
         public static bool Run => Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-        public static bool CrouchToggle => Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.LeftControl);
         public static bool Interact => Input.GetKeyDown(KeyCode.E);
-        public static bool Ability => Input.GetKeyDown(KeyCode.Q);
-        public static bool FastForward => Input.GetKey(KeyCode.T);
         public static bool Pause => Input.GetKeyDown(KeyCode.Escape);
         public static bool Restart => Input.GetKeyDown(KeyCode.R);
-        public static bool Help => Input.GetKeyDown(KeyCode.F1) || Input.GetKeyDown(KeyCode.H);
-        public static bool ChooseLeo => Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1);
-        public static bool ChooseZoe => Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2);
+
+        /// <summary>True on the frame the left mouse button or a finger went down.</summary>
+        public static bool PointerDown
+        {
+            get
+            {
+                if (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began) return true;
+                return Input.GetMouseButtonDown(0);
+            }
+        }
+
+        /// <summary>Screen position (pixels) of the active touch, otherwise of the mouse.</summary>
+        public static Vector2 PointerScreenPosition
+        {
+            get
+            {
+                if (Input.touchCount > 0) return Input.GetTouch(0).position;
+                return Input.mousePosition;
+            }
+        }
 #endif
     }
 }
