@@ -11,12 +11,18 @@ namespace HellSchool
     {
         public const float WalkSpeed = 4f;
         public const float RunSpeed = 6.5f;
+        const float NoiseRadius = 4f;
+        const float NoiseInterval = 0.4f;
         const float Radius = 0.35f;
         const float WaypointReachDistance = 0.12f;
 
-        /// <summary>True while the player moves faster (Shift). Stage 2 will use this for noise.</summary>
+        /// <summary>True while the player moves faster (Shift); running makes noise.</summary>
         public bool IsRunning { get; private set; }
         public bool IsMoving { get; private set; }
+        /// <summary>True while hiding (lockers come in stage 3); teachers cannot see a hidden player.</summary>
+        public bool IsHidden { get; set; }
+        /// <summary>Current world position (interpolated).</summary>
+        public Vector2 Position => transform.position;
         public Vector2 Facing { get; private set; } = Vector2.right;
 
         LevelBuilder2D level;
@@ -26,6 +32,7 @@ namespace HellSchool
         Camera cam;
 
         Vector2 desiredVelocity;
+        float noiseTimer;
         readonly List<Vector2> waypoints = new List<Vector2>();
         int waypointIndex;
 
@@ -81,6 +88,8 @@ namespace HellSchool
             if (gm != null && gm.InputBlocked)
             {
                 desiredVelocity = Vector2.zero;
+                IsMoving = false;
+                IsRunning = false;
                 return;
             }
 
@@ -106,7 +115,34 @@ namespace HellSchool
                 visual.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(Facing.y, Facing.x) * Mathf.Rad2Deg);
             }
 
+            // Running makes noise that teachers can hear.
+            if (IsRunning && IsMoving)
+            {
+                noiseTimer -= Time.deltaTime;
+                if (noiseTimer <= 0f)
+                {
+                    noiseTimer = NoiseInterval;
+                    NoiseSystem2D.Emit(body.position, NoiseRadius);
+                }
+            }
+            else
+            {
+                noiseTimer = 0f;
+            }
+
             CheckZones();
+        }
+
+        /// <summary>Instantly moves the player (respawn after a catch) and cancels movement and path.</summary>
+        public void TeleportTo(Vector2 position)
+        {
+            CancelPath();
+            desiredVelocity = Vector2.zero;
+            IsMoving = false;
+            IsRunning = false;
+            body.position = position;
+            transform.position = position;
+            body.linearVelocity = Vector2.zero;
         }
 
         void FixedUpdate()
@@ -150,7 +186,7 @@ namespace HellSchool
 
             Vector2 pos = body.position;
             // Reach threshold grows with speed so a fast step cannot overshoot and orbit the point.
-            float reach = Mathf.Max(WaypointReachDistance, speed * Time.fixedDeltaTime);
+            float reach = Mathf.Max(WaypointReachDistance, speed * Mathf.Max(Time.fixedDeltaTime, Time.deltaTime));
             while (waypointIndex < waypoints.Count && (waypoints[waypointIndex] - pos).magnitude <= reach)
                 waypointIndex++;
 

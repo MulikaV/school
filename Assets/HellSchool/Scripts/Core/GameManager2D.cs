@@ -23,8 +23,34 @@ namespace HellSchool
         /// <summary>Set by LevelBuilder2D so that Restart can rebuild when the scene cannot be reloaded.</summary>
         public System.Action FallbackRestart;
 
+        /// <summary>Seconds the player cannot move after being caught.</summary>
+        public const float CaughtFreezeSeconds = 1.2f;
+        /// <summary>Seconds at level start (and after a respawn) in which suspicion does not grow.</summary>
+        public const float StartGraceSeconds = 2f;
+        const float RespawnGraceSeconds = 1.5f;
+
+        /// <summary>How many times a teacher caught the player.</summary>
+        public int CatchCount { get; private set; }
+        /// <summary>True once any teacher switched to "!" (for the stage-4 stars).</summary>
+        public bool EverSpotted { get; private set; }
+        /// <summary>HUD text for the last catch.</summary>
+        public string CaughtMessage { get; private set; } = "";
+
+        /// <summary>Fired after a catch: teachers return to their spawn cells, calm.</summary>
+        public event System.Action TeachersReset;
+
+        float frozenUntil = -1f;
+        float graceUntil = StartGraceSeconds;
+
+        /// <summary>True during the short freeze after a catch (game time, so pausing pauses it).</summary>
+        public bool Frozen => Time.time < frozenUntil;
+        /// <summary>True while teachers must not gain suspicion (level start, just after a respawn).</summary>
+        public bool SuspicionGrace => Elapsed < graceUntil;
+        /// <summary>A catch is only possible while the game is running normally.</summary>
+        public bool CanCatch => !Won && !Paused && !Frozen;
+
         /// <summary>True while the player should not be controlled.</summary>
-        public bool InputBlocked => Paused || Won;
+        public bool InputBlocked => Paused || Won || Frozen;
 
         void Awake()
         {
@@ -64,8 +90,40 @@ namespace HellSchool
 
         public void Win()
         {
-            if (Won) return;
+            if (Won || Frozen) return;
             Won = true;
+        }
+
+        public void NotifySpotted()
+        {
+            EverSpotted = true;
+        }
+
+        /// <summary>
+        /// A teacher caught the player: count it, freeze input briefly, send the player back to the
+        /// last checkpoint (or the start) and reset all teachers. No game over.
+        /// </summary>
+        public void Caught(string teacherName)
+        {
+            if (!CanCatch) return;
+            CatchCount++;
+            CaughtMessage = "Попался! " + teacherName + " отводит тебя назад";
+            frozenUntil = Time.time + CaughtFreezeSeconds;
+            graceUntil = Elapsed + CaughtFreezeSeconds + RespawnGraceSeconds;
+
+            var level = LevelBuilder2D.Instance;
+            if (level != null)
+            {
+                Vector2 target = HasCheckpoint ? LastCheckpoint : level.StartPosition;
+                if (level.Player != null)
+                {
+                    var player = level.Player.GetComponent<PlayerController2D>();
+                    if (player != null) player.TeleportTo(target);
+                    var cam = Object.FindFirstObjectByType<CameraFollow2D>();
+                    if (cam != null) cam.SnapNext();
+                }
+            }
+            TeachersReset?.Invoke();
         }
 
         /// <summary>Reloads the scene (or rebuilds the level when the scene is not in Build Settings).</summary>

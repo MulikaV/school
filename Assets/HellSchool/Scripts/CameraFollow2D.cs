@@ -29,6 +29,9 @@ namespace HellSchool
             snapNext = true;
         }
 
+        /// <summary>Jump straight to the target on the next frame (e.g. after a teleport).</summary>
+        public void SnapNext() => snapNext = true;
+
         void LateUpdate()
         {
             if (target == null || cam == null) return;

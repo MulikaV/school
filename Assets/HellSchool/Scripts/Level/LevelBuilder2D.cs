@@ -130,6 +130,7 @@ namespace HellSchool
             BuildTilemaps();
             FindZones();
             SpawnPlayer();
+            SpawnTeachers();
             SetupCamera();
 
             var hud = new GameObject("HUD").AddComponent<Hud2D>();
@@ -337,6 +338,19 @@ namespace HellSchool
             var player = go.AddComponent<PlayerController2D>();
             player.Init(this);
             Player = go.transform;
+        }
+
+        void SpawnTeachers()
+        {
+            var playerController = Player.GetComponent<PlayerController2D>();
+            foreach (var config in Level1Teachers.All)
+            {
+                var go = new GameObject("Teacher_" + config.name);
+                go.transform.SetParent(root.transform, false);
+                go.transform.position = CellToWorld(config.spawnCell);
+                var ai = go.AddComponent<TeacherAI>();
+                ai.Init(config, this, playerController);
+            }
         }
 
         void SetupCamera()

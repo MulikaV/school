@@ -24,7 +24,7 @@ namespace HellSchool
         GameManager2D gm;
         float toastUntil;
 
-        GUIStyle titleStyle, hintStyle, bigStyle, toastStyle, buttonStyle;
+        GUIStyle titleStyle, hintStyle, bigStyle, toastStyle, buttonStyle, caughtStyle;
 
         public void Init(LevelBuilder2D builder)
         {
@@ -54,6 +54,8 @@ namespace HellSchool
             bigStyle.normal.textColor = Color.white;
             toastStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             toastStyle.normal.textColor = new Color(1f, 0.9f, 0.3f);
+            caughtStyle = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            caughtStyle.normal.textColor = new Color(1f, 0.35f, 0.3f);
             buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 22 };
         }
 
@@ -71,6 +73,7 @@ namespace HellSchool
 
             GUI.Label(new Rect(12, 8, w - 24, 30), LevelMap.Name, titleStyle);
             GUI.Label(new Rect(12, 36, 200, 24), FormatTime(gm.Elapsed), hintStyle);
+            GUI.Label(new Rect(12, 60, 260, 24), "Поймали: " + gm.CatchCount, hintStyle);
             GUI.Label(new Rect(12, h - 32, w - 24, 24), "WASD / тап — идти, Shift — бег, Esc или II — пауза", hintStyle);
 
             // On-screen pause button for phones (no Esc key there).
@@ -81,6 +84,9 @@ namespace HellSchool
 
             if (Time.unscaledTime < toastUntil && !gm.Won)
                 GUI.Label(new Rect(0, h * 0.18f, w, 44), "Чекпоинт", toastStyle);
+
+            if (gm.Frozen && !gm.Won)
+                GUI.Label(new Rect(0, h * 0.3f, w, 50), gm.CaughtMessage, caughtStyle);
 
             if (gm.Won) DrawWin(w, h);
             else if (gm.Paused) DrawPause(w, h);
