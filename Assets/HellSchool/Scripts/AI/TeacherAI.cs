@@ -10,9 +10,9 @@ namespace HellSchool
     /// pushes the player or jams corridors; catching is a distance check.
     /// What counts as "seeing" is decided by <see cref="PlayerVisibility"/>.
     /// </summary>
-    public class TeacherAI : MonoBehaviour
+    public partial class TeacherAI : MonoBehaviour
     {
-        public enum State { Patrol, Post, Investigate, Chase, Return, Inspect }
+        public enum State { Patrol, Post, Investigate, Chase, Return, Inspect, Distracted, Stunned, Gone, Sit }
 
         const float SuspicionDecay = 0.35f;
         const float HidingDecayFactor = 2f;
@@ -130,6 +130,7 @@ namespace HellSchool
             if (gm != null) gm.TeachersReset -= ResetToSpawn;
             if (coneMesh != null) Destroy(coneMesh);
             if (coneMaterial != null) Destroy(coneMaterial);
+            if (bubbleSprite != null) Destroy(bubbleSprite);
         }
 
         public void Init(TeacherConfig cfg, LevelBuilder2D builder, PlayerController2D playerController)
@@ -154,6 +155,7 @@ namespace HellSchool
             transform.position = p;
             velocity = Vector2.zero;
 
+            ResetTrickState();
             ClearPath();
             Suspicion = 0f;
             lostTimer = 0f;
@@ -202,6 +204,10 @@ namespace HellSchool
             Vector2 pos = body.position;
             Vector2 playerPos = player.Position;
 
+            // Out of the game for a moment: gone to dry off, slipped or stuck.
+            if (CurrentState == State.Gone) { UpdateGone(dt); return; }
+            if (CurrentState == State.Stunned) { UpdateStunned(dt, pos, playerPos); return; }
+
             bool canSee = CanSeePlayer(pos, playerPos);
             bool growing = canSee && !gm.SuspicionGrace && CurrentState != State.Chase;
 
@@ -225,7 +231,9 @@ namespace HellSchool
             }
             else if (Suspicion >= 1f)
             {
-                EnterChase(playerPos);
+                // the guard does not start a chase he is not allowed to finish
+                if (OutOfLeash(playerPos)) Suspicion = 0.9f;
+                else EnterChase(playerPos);
             }
 
             WatchBox(playerPos);
@@ -242,6 +250,12 @@ namespace HellSchool
                 Vector2 to = playerPos - pos;
                 if (to.sqrMagnitude > 0.0001f) desiredAngle = AngleOf(to);
             }
+            else if (glanceTimer > 0f)
+            {
+                // heard something not worth walking to: just look that way
+                glanceTimer -= dt;
+                desiredAngle = glanceAngle;
+            }
             else
             {
                 switch (CurrentState)
@@ -251,6 +265,8 @@ namespace HellSchool
                     case State.Investigate: UpdateInvestigate(dt); break;
                     case State.Return: UpdateReturn(); break;
                     case State.Inspect: UpdateInspect(dt); break;
+                    case State.Distracted: UpdateDistracted(dt); break;
+                    case State.Sit: UpdateSit(dt); break;
                 }
             }
 
@@ -280,7 +296,7 @@ namespace HellSchool
                 waitTimer = 1f;
                 return;
             }
-            if (Follow(config.walkSpeed))
+            if (Follow(WalkSpeed))
             {
                 waitTimer = config.waitSeconds;
                 AdvancePatrol();
@@ -306,6 +322,7 @@ namespace HellSchool
 
         void UpdatePost(float dt)
         {
+            if (UpdateSitSchedule(dt)) return;
             if (config.facings == null || config.facings.Length == 0) return;
             Vector2 f = config.facings[postIndex];
             if (f.sqrMagnitude > 0.0001f) desiredAngle = AngleOf(f);
@@ -328,8 +345,9 @@ namespace HellSchool
 
         void BeginInvestigate(Vector2Int cell)
         {
+            LeaveChair();
             CurrentState = State.Investigate;
-            investigateCell = cell;
+            investigateCell = ClampToLeash(cell);
             looking = false;
             ClearPath();
         }
@@ -339,7 +357,7 @@ namespace HellSchool
             if (!looking)
             {
                 bool reachable = hasPath || StartPathTo(investigateCell);
-                if (!reachable || Follow(config.walkSpeed * InvestigateSpeedFactor))
+                if (!reachable || Follow(HurrySpeed))
                 {
                     looking = true;
                     lookTimer = LookAroundSeconds;
@@ -358,7 +376,7 @@ namespace HellSchool
         /// chasing or while pulling someone out of a hiding spot.</summary>
         public void Investigate(Vector2Int cell)
         {
-            if (CurrentState == State.Chase || (CurrentState == State.Inspect && inspectCertain)) return;
+            if (!CanBeDistracted) return;
             var walkable = level.NearestWalkable(cell);
             if (walkable.HasValue) BeginInvestigate(walkable.Value);
         }
@@ -373,6 +391,8 @@ namespace HellSchool
         public bool InspectSpot(HideSpot spot, bool certain)
         {
             if (spot == null || !spot.IsFull) return false;
+            if (CurrentState == State.Stunned || CurrentState == State.Gone) return false;
+            if (OutOfLeash(spot.Position)) return false;
             if (!certain && (CurrentState == State.Chase || CurrentState == State.Inspect)) return false;
 
             // the free cell next to the spot that is closest to the teacher
@@ -387,6 +407,7 @@ namespace HellSchool
             }
             if (!approach.HasValue || !StartPathTo(approach.Value)) return false;
 
+            LeaveChair();
             CurrentState = State.Inspect;
             inspected = spot;
             inspectCertain = certain;
@@ -400,7 +421,7 @@ namespace HellSchool
         void UpdateInspect(float dt)
         {
             if (inspected == null) { BeginReturn(); return; }
-            if (hasPath && !Follow(config.walkSpeed * InvestigateSpeedFactor)) return;
+            if (hasPath && !Follow(HurrySpeed)) return;
 
             Vector2 to = inspected.Position - body.position;
             if (to.sqrMagnitude > 0.0001f) desiredAngle = AngleOf(to);
@@ -501,7 +522,7 @@ namespace HellSchool
                 home = config.waypoints[Mathf.Clamp(patrolTarget, 0, config.waypoints.Length - 1)];
 
             bool reachable = hasPath || StartPathTo(home);
-            if (reachable && !Follow(config.walkSpeed)) return;
+            if (reachable && !Follow(WalkSpeed)) return;
 
             // Back on the route: resume.
             ClearPath();
@@ -520,6 +541,9 @@ namespace HellSchool
 
         void EnterChase(Vector2 playerPos)
         {
+            LeaveChair();
+            glanceTimer = 0f;
+            Radio(playerPos);
             CurrentState = State.Chase;
             Suspicion = 1f;
             lastSeen = playerPos;
@@ -546,7 +570,15 @@ namespace HellSchool
                 return true;
             }
 
-            if (canSee && StraightLineClear(pos, playerPos))
+            if (OutOfLeash(playerPos) && (AtLeashEnd(pos) || !hasPath))
+            {
+                Say("Пост не брошу!");
+                Suspicion = 0.5f;
+                BeginReturn();
+                return true;
+            }
+
+            if (canSee && !OutOfLeash(playerPos) && StraightLineClear(pos, playerPos))
             {
                 // Straight line to the player, no wall or furniture in between
                 // (sight passes over low furniture, but the body cannot).
@@ -561,11 +593,11 @@ namespace HellSchool
                 if (!hasPath || repathTimer <= 0f)
                 {
                     repathTimer = RepathInterval;
-                    StartPathTo(level.WorldToCell(lastSeen));
+                    StartPathTo(ClampToLeash(level.WorldToCell(lastSeen)));
                 }
             }
 
-            if (hasPath) Follow(config.chaseSpeed);
+            if (hasPath) Follow(ChaseSpeed);
             return true;
         }
 
@@ -574,7 +606,7 @@ namespace HellSchool
         void OnNoise(Vector2 position, float radius)
         {
             if (config == null || level == null || body == null) return;
-            if (CurrentState == State.Chase || (CurrentState == State.Inspect && inspectCertain)) return;
+            if (!CanBeDistracted) return;
             if (gm != null && (gm.InputBlocked || gm.SuspicionGrace)) return;
             if (Vector2.Distance(body.position, position) > radius) return;
 
@@ -583,6 +615,7 @@ namespace HellSchool
             BeginInvestigate(cell.Value);
             Vector2 to = position - body.position;
             if (to.sqrMagnitude > 0.0001f) desiredAngle = AngleOf(to);
+            if (Has(TeacherTrait.Whistle)) BlowWhistle(cell.Value);
         }
 
         // ---------------------------------------------------------------- vision
@@ -598,6 +631,7 @@ namespace HellSchool
 
         bool InCone(Vector2 pos, Vector2 target)
         {
+            if (IsBlind) return false;
             Vector2 to = target - pos;
             float dist = to.magnitude;
             if (dist > config.visionRange) return false;
@@ -607,7 +641,7 @@ namespace HellSchool
             if (!closeInChase)
             {
                 float off = Mathf.Abs(Mathf.DeltaAngle(facingAngle, AngleOf(to)));
-                if (off > config.visionAngle * 0.5f) return false;
+                if (off > VisionAngle * 0.5f) return false;
             }
             return WallDistance(pos, to / dist, dist) >= dist - 0.01f;
         }
@@ -663,7 +697,15 @@ namespace HellSchool
                 if (!near.HasValue) return false;
                 start = near.Value;
             }
-            var path = GridPathfinder.FindPath(start, goal, level.IsWalkable);
+            List<Vector2Int> path = null;
+            if (KnowsTraps)
+            {
+                // go around traps this teacher saw being set
+                Vector2Int safeGoal = SafeCell(goal);
+                path = GridPathfinder.FindPath(start, safeGoal, c => level.IsWalkable(c) && (c == start || !Avoids(c)));
+            }
+            // no way around: walk through (the teacher knows the trap and steps over it)
+            if (path == null) path = GridPathfinder.FindPath(start, goal, level.IsWalkable);
             if (path == null) return false;
 
             for (int i = 0; i < path.Count; i++)
@@ -706,6 +748,7 @@ namespace HellSchool
             coneGo.transform.SetParent(transform, false);
             var mf = coneGo.AddComponent<MeshFilter>();
             var mr = coneGo.AddComponent<MeshRenderer>();
+            coneRenderer = mr;
             coneMaterial = new Material(Shader.Find("Sprites/Default"));
             mr.sharedMaterial = coneMaterial;
             mr.sortingOrder = SortingOrders.VisionCone;
@@ -745,6 +788,8 @@ namespace HellSchool
             markerRenderer.sharedMaterial = font.material;
             markerRenderer.sortingOrder = SortingOrders.Marker;
 
+            BuildBubble(font);
+
             // Suspicion bar: dark background and a fill that grows left to right.
             barBackground = new GameObject("BarBackground");
             barBackground.transform.SetParent(transform, false);
@@ -772,6 +817,7 @@ namespace HellSchool
             bool chasing = CurrentState == State.Chase;
             Color tint = chasing ? ChaseColor : (Suspicion > 0.001f ? SuspiciousColor : CalmColor);
             UpdateCone(tint);
+            UpdateBubble();
 
             // Marker and bar.
             if (chasing || Suspicion >= 1f)
@@ -804,7 +850,8 @@ namespace HellSchool
         void UpdateCone(Color tint)
         {
             Vector2 origin = transform.position;
-            float half = config.visionAngle * 0.5f;
+            float angle = VisionAngle;
+            float half = angle * 0.5f;
             Color centre = new Color(tint.r, tint.g, tint.b, 0.5f);
             Color rim = new Color(tint.r, tint.g, tint.b, 0.18f);
 
@@ -812,7 +859,7 @@ namespace HellSchool
             coneColors[0] = centre;
             for (int i = 0; i <= ConeRays; i++)
             {
-                float a = (facingAngle - half + config.visionAngle * i / ConeRays) * Mathf.Deg2Rad;
+                float a = (facingAngle - half + angle * i / ConeRays) * Mathf.Deg2Rad;
                 Vector2 dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
                 float d = WallDistance(origin, dir, config.visionRange);
                 coneVerts[i + 1] = new Vector3(dir.x * d, dir.y * d, 0f);

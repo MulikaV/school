@@ -17,6 +17,7 @@ namespace HellSchool
     {
         public string name = "Учитель";
         public CharacterLook look;
+        public TeacherTrait traits;
         public TeacherMode mode = TeacherMode.Post;
         public Vector2Int spawnCell;
 
@@ -33,6 +34,14 @@ namespace HellSchool
         /// <summary>Seconds spent in each facing; missing entries use <see cref="turnSeconds"/>.</summary>
         public float[] facingSeconds;
         public float turnSeconds = 3f;
+
+        [Header("Desk (Post only)")]
+        /// <summary>Seconds between sitting down at the desk (0 = never).</summary>
+        public float sitEvery;
+        public float sitSeconds = 3f;
+        /// <summary>The chair cell; glue works on this chair.</summary>
+        public Vector2Int sitCell;
+        public Vector2 sitFacing = Vector2.down;
 
         [Header("Habits (hiding spots)")]
         /// <summary>Passing a locker or stall within this many cells, may open it (0 = never).</summary>
@@ -52,5 +61,9 @@ namespace HellSchool
         public float visionRange = 5f;
         /// <summary>Full cone angle in degrees.</summary>
         public float visionAngle = 70f;
+        /// <summary>Full cone angle while walking, for <see cref="TeacherTrait.ReadsOnTheGo"/>.</summary>
+        public float walkingVisionAngle = 55f;
+        /// <summary>Range from the spawn cell for <see cref="TeacherTrait.Leashed"/>.</summary>
+        public float leashRadius = 6f;
     }
 }

@@ -15,7 +15,7 @@ namespace HellSchool
             go.transform.position = position;
             go.transform.localScale = Vector3.one * 0.7f;
             var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = StealthSprites.Dot(ItemDefinition.Get(kind).Color);
+            sr.sprite = TrickSprites.Icon(kind);
             sr.sortingOrder = SortingOrders.TapMarker + 1;
             var pickup = go.AddComponent<ItemPickup>();
             pickup.Kind = kind;

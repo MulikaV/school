@@ -14,6 +14,7 @@ namespace HellSchool
     ///   540..1000    people, sorted by world y: lower on screen draws on top
     ///   1900         aim arc and noise circle
     ///   2000..2002   overhead UI: suspicion bar background, bar fill, "?" / "!"
+    ///   2010..2011   teachers' speech bubbles
     /// </summary>
     public static class SortingOrders
     {
@@ -28,6 +29,7 @@ namespace HellSchool
         public const int BarBackground = 2000;
         public const int BarFill = 2001;
         public const int Marker = 2002;
+        public const int Bubble = 2010;
 
         /// <summary>Order of a person standing at world height <paramref name="y"/> (map height is under 100 cells).</summary>
         public static int Character(float y) => CharacterBase - Mathf.RoundToInt(y * 10f);

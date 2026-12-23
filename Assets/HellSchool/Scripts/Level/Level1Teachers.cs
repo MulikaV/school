@@ -15,6 +15,11 @@ namespace HellSchool
             new TeacherConfig
             {
                 name = "Миссис Миллер",
+                traits = TeacherTrait.PhoneInRoom,
+                // every 20 s she sits behind her desk (between the board and the desk) for 3 s
+                sitEvery = 20f,
+                sitSeconds = 3f,
+                sitCell = new Vector2Int(6, 43),
                 look = new CharacterLook
                 {
                     skin = new Color32(244, 204, 168, 255), hair = new Color32(116, 66, 44, 255),
@@ -35,6 +40,7 @@ namespace HellSchool
             new TeacherConfig
             {
                 name = "Мистер Петерсон",
+                traits = TeacherTrait.Messy | TeacherTrait.Whistle,
                 look = new CharacterLook
                 {
                     skin = new Color32(232, 180, 142, 255), hair = new Color32(110, 100, 96, 255),
@@ -55,6 +61,7 @@ namespace HellSchool
             new TeacherConfig
             {
                 name = "Мистер Брэдли",
+                traits = TeacherTrait.ReadsOnTheGo | TeacherTrait.LongTalker,
                 look = new CharacterLook
                 {
                     skin = new Color32(240, 196, 156, 255), hair = new Color32(56, 38, 34, 255),
@@ -76,6 +83,7 @@ namespace HellSchool
             new TeacherConfig
             {
                 name = "Вице-директор Томпсон",
+                traits = TeacherTrait.Strict,
                 look = new CharacterLook
                 {
                     skin = new Color32(244, 208, 180, 255), hair = new Color32(178, 180, 192, 255),
@@ -99,6 +107,8 @@ namespace HellSchool
             new TeacherConfig
             {
                 name = "Охранник Кларк",
+                traits = TeacherTrait.DuckFan | TeacherTrait.Leashed,
+                leashRadius = 6f,
                 look = new CharacterLook
                 {
                     skin = new Color32(172, 120, 86, 255), hair = new Color32(36, 28, 32, 255),

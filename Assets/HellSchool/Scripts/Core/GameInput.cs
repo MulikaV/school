@@ -32,6 +32,7 @@ namespace HellSchool
         public static bool Pause => Down(Key.Escape);
         public static bool Restart => Down(Key.R);
         public static bool Crouch => Down(Key.C);
+        public static bool Ability => Down(Key.V);
         public static bool Slot1 => Down(Key.Digit1) || Down(Key.Numpad1);
         public static bool Slot2 => Down(Key.Digit2) || Down(Key.Numpad2);
         /// <summary>True on the frame the right mouse button went down.</summary>
@@ -100,6 +101,7 @@ namespace HellSchool
         public static bool Pause => Input.GetKeyDown(KeyCode.Escape);
         public static bool Restart => Input.GetKeyDown(KeyCode.R);
         public static bool Crouch => Input.GetKeyDown(KeyCode.C);
+        public static bool Ability => Input.GetKeyDown(KeyCode.V);
         public static bool Slot1 => Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1);
         public static bool Slot2 => Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2);
         /// <summary>True on the frame the right mouse button went down.</summary>

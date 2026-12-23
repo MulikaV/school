@@ -103,6 +103,10 @@ namespace HellSchool
             GUI.Label(new Rect(12, 36, 200, 24), FormatTime(gm.Elapsed), hintStyle);
             GUI.Label(new Rect(12, 60, 260, 24), "Поймали: " + gm.CatchCount, hintStyle);
             GUI.Label(new Rect(12, 108, w - 24, 24), "WASD / тап — идти, Shift — бег, C — пригнуться, E — действие", hintStyle);
+            var tricks = TrickSystem.Instance;
+            if (tricks != null)
+                GUI.Label(new Rect(12, 132, 320, 24), "Ловушки: " + tricks.TrapCount + "/" + TrickSystem.MaxTraps +
+                    (gm.ComboCount > 0 ? "   Комбо: " + gm.ComboCount : ""), hintStyle);
 
             string room = CurrentRoomName();
             if (room != null) GUI.Label(new Rect(12, 84, 260, 24), "Где ты: " + room, hintStyle);
@@ -118,6 +122,9 @@ namespace HellSchool
 
             if (Time.unscaledTime < toastUntil && !gm.Won)
                 GUI.Label(new Rect(0, h * 0.18f, w, 44), "Чекпоинт", toastStyle);
+
+            if (Time.unscaledTime < gm.LastComboAt + ToastSeconds && !gm.Won)
+                GUI.Label(new Rect(0, h * 0.24f, w, 44), "Комбо!", toastStyle);
 
             if (gm.Frozen && !gm.Won)
                 GUI.Label(new Rect(0, h * 0.3f, w, 50), gm.CaughtMessage, caughtStyle);
@@ -214,9 +221,24 @@ namespace HellSchool
                 ItemKind? kind = items.Slot(i);
                 var old = GUI.backgroundColor;
                 if (items.Armed == i) GUI.backgroundColor = new Color(1f, 0.85f, 0.2f);
-                string text = (i + 1) + "\n" + (kind.HasValue ? ItemDefinition.Get(kind.Value).Name : "—");
+                string text = kind.HasValue ? "" : (i + 1) + "\n—";
                 if (GUI.Button(r, text, slotStyle)) items.ToggleArm(i);
                 GUI.backgroundColor = old;
+                if (kind.HasValue)
+                {
+                    GUI.DrawTexture(new Rect(r.x + r.width * 0.5f - 20, r.y + 6, 40, 40), TrickSprites.Icon(kind.Value).texture);
+                    GUI.Label(new Rect(r.x, r.yMax - 26, r.width, 22), ItemDefinition.Get(kind.Value).Name, roundStyle);
+                    GUI.Label(new Rect(r.x + 5, r.y + 2, 20, 20), (i + 1).ToString(), hintStyle);
+                }
+            }
+
+            // hero trick (Zoe's principal voice), off on level 1
+            var tricks = TrickSystem.Instance;
+            if (LevelConfig.heroTricksEnabled && tricks != null)
+            {
+                var voiceRect = new Rect(actionRect.x, actionRect.y - CrouchSize - 10, CrouchSize, CrouchSize);
+                string voice = tricks.VoiceCooldown > 0f ? Mathf.CeilToInt(tricks.VoiceCooldown) + " с" : "Голос\n[V]";
+                if (RoundButton(voiceRect, voice, new Color(0.55f, 0.25f, 0.6f, 0.9f))) tricks.UsePrincipalVoice();
             }
 
             string message = interaction.Message;

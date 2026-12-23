@@ -35,6 +35,10 @@ namespace HellSchool
         public int CatchCount { get; private set; }
         /// <summary>True once any teacher switched to "!" (for the stage-4 stars).</summary>
         public bool EverSpotted { get; private set; }
+        /// <summary>Teachers trapped while walking to a distraction (for the future stars).</summary>
+        public int ComboCount { get; private set; }
+        /// <summary>Unscaled time of the last combo, for the HUD toast.</summary>
+        public float LastComboAt { get; private set; } = -10f;
         /// <summary>HUD text for the last catch.</summary>
         public string CaughtMessage { get; private set; } = "";
 
@@ -97,6 +101,12 @@ namespace HellSchool
         {
             if (Won || Frozen) return;
             Won = true;
+        }
+
+        public void AddCombo()
+        {
+            ComboCount++;
+            LastComboAt = Time.unscaledTime;
         }
 
         public void NotifySpotted()

@@ -139,6 +139,7 @@ namespace HellSchool
             SpawnPlayer();
             SpawnTeachers();
             SpawnStudents();
+            new GameObject("Tricks").AddComponent<TrickSystem>().Init(this, Player.GetComponent<PlayerController2D>(), root.transform);
             SetupCamera();
 
             var hud = new GameObject("HUD").AddComponent<Hud2D>();
@@ -592,6 +593,7 @@ namespace HellSchool
                 go.transform.SetParent(root.transform, false);
                 go.transform.position = CellToWorld(spawn.Cell) + spawn.Offset;
                 go.AddComponent<StudentNPC>().Init(spawn, Level1Students.Look(i), this);
+                if (spawn.Role == StudentRole.Chatting) go.AddComponent<StudentAsk>();
             }
         }
 

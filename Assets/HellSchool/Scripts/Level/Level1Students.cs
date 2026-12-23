@@ -53,6 +53,9 @@ namespace HellSchool
             Wander(42, 22, new RectInt(40, 14, 5, 17)),
             Wander(57, 21, new RectInt(46, 14, 15, 13)),
             Wander(70, 4, new RectInt(67, 1, 11, 12)),
+
+            // cafeteria group (added last so the looks of the others stay the same)
+            Chat(52, 14, 0.1f, 0f, Vector2.right), Chat(53, 14, -0.1f, 0f, Vector2.left), Chat(53, 15, -0.4f, -0.1f, Vector2.down),
         };
 
         static StudentSpawn Seat(int x, int y, Vector2 facing) =>

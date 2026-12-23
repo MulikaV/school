@@ -74,6 +74,18 @@ namespace HellSchool
             return false;
         }
 
+        public bool Has(ItemKind kind) => System.Array.IndexOf(slots, kind) >= 0;
+
+        /// <summary>Removes one item of the kind (used by the Action button); false if there is none.</summary>
+        public bool Consume(ItemKind kind)
+        {
+            int i = System.Array.IndexOf(slots, kind);
+            if (i < 0) return false;
+            slots[i] = null;
+            if (Armed == i) CancelArm();
+            return true;
+        }
+
         /// <summary>Arms a filled slot; the same slot again cancels.</summary>
         public void ToggleArm(int index)
         {
@@ -108,7 +120,7 @@ namespace HellSchool
             else
             {
                 var interaction = GetComponent<PlayerInteraction>();
-                if (interaction != null) interaction.Say("Здесь это не сработает");
+                if (interaction != null) interaction.Say(ItemUse.Refusal ?? "Здесь это не сработает");
                 Armed = -1;
             }
         }
@@ -128,7 +140,8 @@ namespace HellSchool
                     offset = new Vector2(w.x, w.y) - from;
                 }
             }
-            return from + Vector2.ClampMagnitude(offset, MaxRange);
+            float range = IsArmed ? ItemDefinition.Get(slots[Armed].Value).UseRange : MaxRange;
+            return from + Vector2.ClampMagnitude(offset, range);
         }
 
         void Update()
