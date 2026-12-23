@@ -14,7 +14,7 @@ namespace HellSchool
             // Classroom 108: stands at the board (north wall), 5 s facing it, 2 s facing the room.
             new TeacherConfig
             {
-                name = "Мария Ивановна",
+                name = "Миссис Миллер",
                 look = new CharacterLook
                 {
                     skin = new Color32(244, 204, 168, 255), hair = new Color32(116, 66, 44, 255),
@@ -34,7 +34,7 @@ namespace HellSchool
             // west passage). Four corners: peek before turning, or follow behind him.
             new TeacherConfig
             {
-                name = "Дежурный Петров",
+                name = "Мистер Петерсон",
                 look = new CharacterLook
                 {
                     skin = new Color32(232, 180, 142, 255), hair = new Color32(110, 100, 96, 255),
@@ -54,7 +54,7 @@ namespace HellSchool
             // History teacher: teachers' room -> cafeteria -> east passage -> back to the teachers' room.
             new TeacherConfig
             {
-                name = "Историк Борис Петрович",
+                name = "Мистер Брэдли",
                 look = new CharacterLook
                 {
                     skin = new Color32(240, 196, 156, 255), hair = new Color32(56, 38, 34, 255),
@@ -75,7 +75,7 @@ namespace HellSchool
             // The cloakroom is the way around her.
             new TeacherConfig
             {
-                name = "Завуч Тамара Олеговна",
+                name = "Вице-директор Томпсон",
                 look = new CharacterLook
                 {
                     skin = new Color32(244, 208, 180, 255), hair = new Color32(178, 180, 192, 255),
