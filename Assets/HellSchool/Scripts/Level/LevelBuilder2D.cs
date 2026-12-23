@@ -135,6 +135,7 @@ namespace HellSchool
             BuildTilemaps();
             BuildRoomLabels();
             FindZones();
+            SpawnInteractables();
             SpawnPlayer();
             SpawnTeachers();
             SpawnStudents();
@@ -340,6 +341,31 @@ namespace HellSchool
                         if ((x == s / 2 - 3 || x == s / 2 + 2) && y >= 5 && y <= 7) return new Color32(220, 226, 235, 255); // handles
                         return new Color32(66, 135, 220, 255);
                     });
+                case "propY": // locker with a star
+                {
+                    var locker = MakeSprite("propL");
+                    // rows of the star, top to bottom; '#' = gold pixel
+                    string[] star =
+                    {
+                        "....#....",
+                        "...###...",
+                        "#########",
+                        ".#######.",
+                        "..#####..",
+                        "..##.##..",
+                        ".##...##.",
+                    };
+                    return ProceduralSprites.Make(s, (x, y) =>
+                    {
+                        int sx = x - 3, sy = 11 - y;
+                        bool gold = sx >= 0 && sx < 9 && sy >= 0 && sy < star.Length && star[sy][sx] == '#';
+                        return gold ? Rgb(255, 214, 60) : (Color32)locker.texture.GetPixel(x, y);
+                    });
+                }
+                case "propZ": // toilet stall with a door
+                    return ProceduralSprites.Make(s, (x, y) =>
+                        x == 10 && y >= 7 && y <= 8 ? Rgb(250, 206, 60)
+                        : Box(x, y, 2, 0, 13, 15, Rgb(150, 206, 180), Rgb(60, 100, 90)) ?? Transparent);
                 case "propF": // water fountain
                     return ProceduralSprites.Make(s, (x, y) =>
                         Box(x, y, 4, 4, 11, 10, Rgb(110, 200, 236), Rgb(110, 130, 150))
@@ -494,6 +520,42 @@ namespace HellSchool
                     foreach (var z in zone) checkpointByCell[z] = index;
                 }
             }
+        }
+
+        // ---------------------------------------------------------------- hiding spots and pickups
+
+        void SpawnInteractables()
+        {
+            var parent = new GameObject("Interactables").transform;
+            parent.SetParent(root.transform, false);
+
+            for (int y = 0; y < Height; y++)
+                for (int x = 0; x < Width; x++)
+                {
+                    var cell = new Vector2Int(x, y);
+                    HideKind kind;
+                    switch (LevelMap.At(x, y))
+                    {
+                        case 'Y': kind = HideKind.Locker; break;
+                        case 'Z': kind = HideKind.ToiletStall; break;
+                        case 'd': case 't': case 'T': kind = HideKind.UnderDesk; break;
+                        case 'p': kind = HideKind.PlantCover; break;
+                        case 'k': kind = HideKind.CoatRack; break;
+                        case 'O':
+                            var boxGo = new GameObject("CardboardBox");
+                            boxGo.transform.SetParent(parent, false);
+                            boxGo.AddComponent<BoxPickup>().Init(CellToWorld(cell));
+                            continue;
+                        default: continue;
+                    }
+                    var go = new GameObject(kind.ToString());
+                    go.transform.SetParent(parent, false);
+                    go.transform.position = CellToWorld(cell);
+                    go.AddComponent<HideSpot>().Init(kind, cell);
+                }
+
+            foreach (var item in Level1Items.All)
+                ItemPickup.Spawn(parent, CellToWorld(item.Cell), item.Kind);
         }
 
         // ---------------------------------------------------------------- player & camera

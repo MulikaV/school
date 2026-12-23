@@ -41,11 +41,12 @@ namespace HellSchool
             Seat(18, 5, Vector2.up), Seat(24, 3, Vector2.up),
 
             // north corridor, by the lockers
-            Chat(35, 29, 0.1f, 0f, Vector2.right), Chat(36, 29, -0.1f, 0f, Vector2.left),
+            // (groups of three are big enough to blend into)
+            Chat(35, 29, 0.1f, 0f, Vector2.right), Chat(36, 29, -0.1f, 0f, Vector2.left), Chat(36, 28, -0.4f, 0.1f, Vector2.up),
             // entrance hall
             Chat(72, 22, 0.1f, 0f, Vector2.right), Chat(73, 22, -0.1f, 0f, Vector2.left), Chat(73, 21, -0.4f, 0.1f, Vector2.up),
             // south corridor
-            Chat(8, 11, 0.1f, 0f, Vector2.right), Chat(9, 11, -0.1f, 0f, Vector2.left),
+            Chat(8, 11, 0.1f, 0f, Vector2.right), Chat(9, 11, -0.1f, 0f, Vector2.left), Chat(9, 10, -0.4f, 0.1f, Vector2.up),
 
             Wander(5, 29, new RectInt(2, 28, 26, 4)),
             Wander(30, 11, new RectInt(8, 10, 34, 3)),

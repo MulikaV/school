@@ -31,6 +31,34 @@ namespace HellSchool
         public static bool Interact => Down(Key.E);
         public static bool Pause => Down(Key.Escape);
         public static bool Restart => Down(Key.R);
+        public static bool Crouch => Down(Key.C);
+        public static bool Slot1 => Down(Key.Digit1) || Down(Key.Numpad1);
+        public static bool Slot2 => Down(Key.Digit2) || Down(Key.Numpad2);
+        /// <summary>True on the frame the right mouse button went down.</summary>
+        public static bool SecondaryDown => Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
+
+        /// <summary>True on the frame the left mouse button or a finger went up.</summary>
+        public static bool PointerUp
+        {
+            get
+            {
+                var m = Mouse.current;
+                if (m != null && m.leftButton.wasReleasedThisFrame) return true;
+                var t = Touchscreen.current;
+                return t != null && t.primaryTouch.press.wasReleasedThisFrame;
+            }
+        }
+
+        /// <summary>True when <see cref="PointerScreenPosition"/> means something: a mouse, or a finger on the screen.</summary>
+        public static bool HasPointer
+        {
+            get
+            {
+                var t = Touchscreen.current;
+                if (t != null && (t.primaryTouch.press.isPressed || t.primaryTouch.press.wasReleasedThisFrame)) return true;
+                return Mouse.current != null && !Application.isMobilePlatform;
+            }
+        }
 
         /// <summary>True on the frame the left mouse button or a finger went down.</summary>
         public static bool PointerDown
@@ -71,6 +99,24 @@ namespace HellSchool
         public static bool Interact => Input.GetKeyDown(KeyCode.E);
         public static bool Pause => Input.GetKeyDown(KeyCode.Escape);
         public static bool Restart => Input.GetKeyDown(KeyCode.R);
+        public static bool Crouch => Input.GetKeyDown(KeyCode.C);
+        public static bool Slot1 => Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1);
+        public static bool Slot2 => Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2);
+        /// <summary>True on the frame the right mouse button went down.</summary>
+        public static bool SecondaryDown => Input.GetMouseButtonDown(1);
+
+        /// <summary>True on the frame the left mouse button or a finger went up.</summary>
+        public static bool PointerUp
+        {
+            get
+            {
+                if (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Ended) return true;
+                return Input.GetMouseButtonUp(0);
+            }
+        }
+
+        /// <summary>True when <see cref="PointerScreenPosition"/> means something: a mouse, or a finger on the screen.</summary>
+        public static bool HasPointer => Input.touchCount > 0 || (Input.mousePresent && !Application.isMobilePlatform);
 
         /// <summary>True on the frame the left mouse button or a finger went down.</summary>
         public static bool PointerDown

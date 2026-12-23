@@ -32,10 +32,14 @@ namespace HellSchool
     /// Walls and tall props (block walking AND sight):
     ///   #  wall            L  lockers            k  cloakroom rack     s  toilet stall
     ///   S  stairs (closed) M  chalkboard         G  trophy case        F  water fountain
+    ///   Y  locker with a star (hide inside)      Z  toilet stall with a door (hide inside)
     /// Low props (block walking only, teachers see over them):
     ///   d  student desk    T  teacher desk       t  cafeteria table    b  bench
     ///   c  counter/cupboard                      w  sink               p  plant
     ///   J  janitor cart    B  Lost &amp; Found box
+    /// Pickups (walkable):
+    ///   O  the secret cardboard box
+    /// Hiding next to props (automatic): d t T desks and tables, p plant, k coat rack.
     ///
     /// The floor under a prop or marker is taken from the nearest floor cell of the same room.
     /// A room without a 'D' (109, 105, gym) is locked.
@@ -60,7 +64,7 @@ namespace HellSchool
             "##,,,,,,,,,,,,,,#,,,,,,,,,,,,#,,,,,,,,,,,,#........#c~~~tttttt~~~~#,,,,,,,,,,,,#",
             "##,,,,,,,,,,,,,,#,,,,,,,,,,,,#,,,,,,,,,,,,#........#c~~~tttttt~~~~#,,,,,,,,,,,,#",
             "############DD#################DD###########......##c~~~~~~~~~~~~~#,,,,,,,,,,,,#",
-            "##p......bb......1.LLLLLLLLLL.....LLLLLL......F....#~~~~~~~~~~~~~~#,,,,,,,,,,,,#",
+            "##p......bb......1.LLLYLLLLLL.....LLLYLL......F....#~~~~~~~~~~~~~~#,,,,,,,,,,,,#",
             "##...............1.................................#~~~~~~~~~~~~~~#,bbb,,,bbb,,#",
             "##...............1.................................#~~~~~~~~~~~~~~#,,,,,,,,,,,,#",
             "##...............1................................p#~~~~~~~~~~~~~p#,,,,,,,,,,,,#",
@@ -74,12 +78,12 @@ namespace HellSchool
             "##:::::::#:::::::#...#T,,dd,,dd,,dd,,,,D.....D;;;;;;;;;;;;;;;#....D============#",
             "##:::::::#:::::::#...#,,,,,,,,,,,,,,,,,#.....D;;;;;;;;;;;;;;;#....D============#",
             "##:::::::#:::::::#...#,,,,,,,,,,,,,,,,,#L....#;;;;;;;;;;;;;;;#....D============#",
-            "##::s:s::#::s:s::#...#,,,dd,,dd,,dd,,,,#L....#;;ttt;;;ttt;;;;D....#============#",
+            "##::Z:Z::#::Z:Z::#...#,,,dd,,dd,,dd,,,,#L....#;;ttt;;;ttt;;;;D....#==========YL#",
             "##::s:s::#::s:s::#...#,,,,,,,,,,,,,,,,,#L....#;;ttt;;;ttt;;;;D....#========T===#",
             "##::s:s::#::s:s::#...#,,,,,,,,,,,,,,,,,#L....#;;;;;;;;;;;;;;;#....#========T===#",
             "##::s:s::#::s:s::#...#,,,,,,,,,,,,,,,,,#.....#;;;;;;;;;;;;;;;#....#========T==p#",
             "##################...##############DD###.....######################============X",
-            "##....LLLLLLLLL..........LLLLLLL2................GGG.....#--------#============X",
+            "##....LLLLLLYLL..........LLLYLLL2................YGG.....#--------#============X",
             "##..............................2........................D-k-k-k--#=B==========X",
             "##p.............................2........................D-k-k-k--#============X",
             "######################DD###########DD#########DD#####....#-k-k-k--#===========p#",
@@ -89,7 +93,7 @@ namespace HellSchool
             "##,,,,,,,,,,,,,#,,d,,d,,d,,d,,,#........k#c~~~~~~~~~#............3#============#",
             "##,,,,,,,,,,,,,#,,,,,,,,,,,,,,,#........k#c~~~~~~~~~#............3D============#",
             "##,,dd,dd,dd,,,#,,d,,d,,d,,d,,,#.JJ.....k#c~~TTTT~~~#............3D============#",
-            "##,,,,,,,,,,,,,#,,,,,,,,,,,,,,,#........k#c~~~~~~~~~#............3#============#",
+            "##,,,,,,,,,,,,,#,,,,,,,,,,,,,,,#..O.....k#c~~~~~~~~~#............3#============#",
             "##,,,,,,,,,,,,,#,,,,,,,,,,,,,,,#.........#~~~~~~~~~p###############p==========p#",
             "################################################################################",
         };
@@ -126,7 +130,7 @@ namespace HellSchool
 
         public static bool IsFloor(char c) => ".,:;~=-".IndexOf(c) >= 0;
         /// <summary>Walls and tall props: they block walking and sight.</summary>
-        public static bool IsTall(char c) => "#LksSMGF".IndexOf(c) >= 0;
+        public static bool IsTall(char c) => "#LksSMGFYZ".IndexOf(c) >= 0;
         /// <summary>Low furniture: blocks walking, not sight.</summary>
         public static bool IsLow(char c) => "dTtbcwpJB".IndexOf(c) >= 0;
     }

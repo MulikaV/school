@@ -38,6 +38,9 @@ namespace HellSchool
         /// <summary>HUD text for the last catch.</summary>
         public string CaughtMessage { get; private set; } = "";
 
+        /// <summary>Fired after a catch, before the teachers reset: the player leaves hiding and stops aiming.</summary>
+        public event System.Action PlayerCaught;
+
         /// <summary>Fired after a catch: teachers return to their spawn cells, calm.</summary>
         public event System.Action TeachersReset;
 
@@ -125,6 +128,7 @@ namespace HellSchool
                     if (cam != null) cam.SnapNext();
                 }
             }
+            PlayerCaught?.Invoke();
             TeachersReset?.Invoke();
         }
 

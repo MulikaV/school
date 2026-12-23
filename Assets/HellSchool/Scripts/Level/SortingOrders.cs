@@ -10,7 +10,9 @@ namespace HellSchool
     ///   2            teacher vision cones
     ///   3            shadows under people
     ///   5            tap-to-move marker
+    ///   6            item and box pickups, highlight ring of the action target
     ///   540..1000    people, sorted by world y: lower on screen draws on top
+    ///   1900         aim arc and noise circle
     ///   2000..2002   overhead UI: suspicion bar background, bar fill, "?" / "!"
     /// </summary>
     public static class SortingOrders
@@ -20,6 +22,8 @@ namespace HellSchool
         public const int VisionCone = 2;
         public const int Shadow = 3;
         public const int TapMarker = 5;
+        public const int Highlight = 6;
+        public const int Aim = 1900;
         public const int CharacterBase = 1000;
         public const int BarBackground = 2000;
         public const int BarFill = 2001;

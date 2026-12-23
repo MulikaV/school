@@ -8,12 +8,16 @@ namespace HellSchool
     /// (blocked by walls), hears running, gets suspicious (?), then chases (!) and catches.
     /// Moved with a kinematic Rigidbody2D (MovePosition) and has no collider, so it never
     /// pushes the player or jams corridors; catching is a distance check.
+    /// What counts as "seeing" is decided by <see cref="PlayerVisibility"/>.
     /// </summary>
     public class TeacherAI : MonoBehaviour
     {
-        public enum State { Patrol, Post, Investigate, Chase, Return }
+        public enum State { Patrol, Post, Investigate, Chase, Return, Inspect }
 
         const float SuspicionDecay = 0.35f;
+        const float HidingDecayFactor = 2f;
+        const float OpenSpotSeconds = 0.7f;
+        const float BoxAlertInterval = 0.5f;
         const float LoseSightSeconds = 3f;
         const float CatchDistance = 0.6f;
         const float RepathInterval = 0.3f;
@@ -31,6 +35,12 @@ namespace HellSchool
         /// <summary>0..1; &gt;0 shows "?", 1 starts a chase.</summary>
         public float Suspicion { get; private set; }
         public string TeacherName => config != null ? config.name : name;
+        public TeacherConfig Config => config;
+        public Vector2 Position => body.position;
+
+        static readonly List<TeacherAI> Teachers = new List<TeacherAI>();
+        /// <summary>Teachers of the running level.</summary>
+        public static IReadOnlyList<TeacherAI> All => Teachers;
 
         TeacherConfig config;
         LevelBuilder2D level;
@@ -61,6 +71,14 @@ namespace HellSchool
         bool looking;
         float lookTimer;
         float lookBase;
+
+        // hiding spots
+        HideSpot inspected;
+        bool inspectCertain;
+        float openTimer;
+        float knockTimer;
+        float boxAlertAt;
+        readonly HashSet<HideSpot> passedSpots = new HashSet<HideSpot>();
 
         // vision
         readonly RaycastHit2D[] hitBuffer = new RaycastHit2D[8];
@@ -97,11 +115,13 @@ namespace HellSchool
 
         void OnEnable()
         {
+            Teachers.Add(this);
             NoiseSystem2D.Noise += OnNoise;
         }
 
         void OnDisable()
         {
+            Teachers.Remove(this);
             NoiseSystem2D.Noise -= OnNoise;
         }
 
@@ -139,6 +159,10 @@ namespace HellSchool
             lostTimer = 0f;
             looking = false;
             waitTimer = config.mode == TeacherMode.Patrol ? config.waitSeconds : 0f;
+            inspected = null;
+            inspectCertain = false;
+            knockTimer = config.knockSeconds;
+            passedSpots.Clear();
 
             bool hasRoute = config.waypoints != null && config.waypoints.Length > 1;
             patrolDir = 1;
@@ -189,7 +213,8 @@ namespace HellSchool
             }
             else if (CurrentState != State.Chase)
             {
-                Suspicion = Mathf.Max(0f, Suspicion - SuspicionDecay * dt);
+                float decay = PlayerVisibility.IsHiding ? SuspicionDecay * HidingDecayFactor : SuspicionDecay;
+                Suspicion = Mathf.Max(0f, Suspicion - decay * dt);
             }
 
             if (CurrentState == State.Chase)
@@ -202,6 +227,9 @@ namespace HellSchool
             {
                 EnterChase(playerPos);
             }
+
+            WatchBox(playerPos);
+            if (!growing) UpdateHabits(dt, pos);
 
             velocity = Vector2.zero;
             if (CurrentState == State.Chase)
@@ -222,6 +250,7 @@ namespace HellSchool
                     case State.Post: UpdatePost(dt); break;
                     case State.Investigate: UpdateInvestigate(dt); break;
                     case State.Return: UpdateReturn(); break;
+                    case State.Inspect: UpdateInspect(dt); break;
                 }
             }
 
@@ -325,6 +354,140 @@ namespace HellSchool
             if (lookTimer <= 0f) BeginReturn();
         }
 
+        /// <summary>Goes to check a cell (noise, a suspicious box, distractions of part B). Ignored while
+        /// chasing or while pulling someone out of a hiding spot.</summary>
+        public void Investigate(Vector2Int cell)
+        {
+            if (CurrentState == State.Chase || (CurrentState == State.Inspect && inspectCertain)) return;
+            var walkable = level.NearestWalkable(cell);
+            if (walkable.HasValue) BeginInvestigate(walkable.Value);
+        }
+
+        // ---------------------------------------------------------------- hiding spots
+
+        /// <summary>
+        /// Walk to a locker or stall, open it and catch the player if inside. <paramref name="certain"/> =
+        /// the teacher saw the player go in (also interrupts a chase and cannot be distracted by noise).
+        /// Returns false when the teacher is busy or there is no way to the spot.
+        /// </summary>
+        public bool InspectSpot(HideSpot spot, bool certain)
+        {
+            if (spot == null || !spot.IsFull) return false;
+            if (!certain && (CurrentState == State.Chase || CurrentState == State.Inspect)) return false;
+
+            // the free cell next to the spot that is closest to the teacher
+            Vector2Int? approach = null;
+            float best = float.MaxValue;
+            foreach (var side in new[] { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right })
+            {
+                var cell = spot.Cell + side;
+                if (!level.IsWalkable(cell)) continue;
+                float d = (level.CellToWorld(cell) - body.position).sqrMagnitude;
+                if (d < best) { best = d; approach = cell; }
+            }
+            if (!approach.HasValue || !StartPathTo(approach.Value)) return false;
+
+            CurrentState = State.Inspect;
+            inspected = spot;
+            inspectCertain = certain;
+            openTimer = OpenSpotSeconds;
+            looking = false;
+            // below 1, otherwise a former chase would restart at once
+            Suspicion = Mathf.Min(Suspicion, 0.9f);
+            return true;
+        }
+
+        void UpdateInspect(float dt)
+        {
+            if (inspected == null) { BeginReturn(); return; }
+            if (hasPath && !Follow(config.walkSpeed * InvestigateSpeedFactor)) return;
+
+            Vector2 to = inspected.Position - body.position;
+            if (to.sqrMagnitude > 0.0001f) desiredAngle = AngleOf(to);
+            openTimer -= dt;
+            if (openTimer > 0f) return;
+
+            if (inspected.IsOccupied)
+            {
+                if (gm.CanCatch) gm.Caught(TeacherName); // resets every teacher
+                return;
+            }
+            inspected = null;
+            BeginReturn();
+        }
+
+        // Teacher habits from the config: opening spots on the way, knocking on lockers near the post.
+        void UpdateHabits(float dt, Vector2 pos)
+        {
+            if (CurrentState != State.Patrol && CurrentState != State.Post) return;
+
+            if (config.inspectRadius > 0f)
+            {
+                foreach (var spot in HideSpot.FullSpots)
+                {
+                    if ((spot.Position - pos).magnitude > config.inspectRadius) { passedSpots.Remove(spot); continue; }
+                    // one roll per pass, and never through a wall
+                    if (!passedSpots.Add(spot) || !HasClearView(pos, spot.Position)) continue;
+                    if (Random.value < config.inspectChance && InspectSpot(spot, false)) return;
+                }
+            }
+
+            if (config.knockRadius <= 0f) return;
+            knockTimer -= dt;
+            if (knockTimer > 0f) return;
+            knockTimer = config.knockSeconds;
+
+            var near = new List<HideSpot>();
+            Vector2 post = level.CellToWorld(config.spawnCell);
+            foreach (var spot in HideSpot.FullSpots)
+                if (spot.Kind == HideKind.Locker && (spot.Position - post).magnitude <= config.knockRadius) near.Add(spot);
+            if (near.Count == 0) return;
+
+            var knocked = near[Random.Range(0, near.Count)];
+            foreach (var spot in near)
+                if (spot.IsOccupied) knocked = spot;
+            ShowKnock(knocked.Position);
+            if (knocked.IsOccupied) InspectSpot(knocked, false);
+        }
+
+        // True when no wall is in the way; the spot itself is a wall-like tile, so stop just short of it.
+        bool HasClearView(Vector2 from, Vector2 spot)
+        {
+            Vector2 to = spot - from;
+            float dist = to.magnitude - 0.75f;
+            return dist <= 0f || WallDistance(from, to.normalized, dist) >= dist - 0.01f;
+        }
+
+        void ShowKnock(Vector2 position)
+        {
+            var go = new GameObject("Knock");
+            go.transform.SetParent(transform.parent, false);
+            go.transform.position = position + Vector2.up * 0.6f;
+            var text = go.AddComponent<TextMesh>();
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.font = font;
+            text.fontSize = 64;
+            text.characterSize = 0.07f;
+            text.fontStyle = FontStyle.Bold;
+            text.anchor = TextAnchor.MiddleCenter;
+            text.color = Color.white;
+            text.text = "тук-тук";
+            var mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = font.material;
+            mr.sortingOrder = SortingOrders.Marker;
+            Destroy(go, 1.2f);
+        }
+
+        // A box that walks inside the cone is worth a look.
+        void WatchBox(Vector2 playerPos)
+        {
+            var hiding = PlayerHiding.Current;
+            if (hiding == null || !hiding.BoxMoving || gm.SuspicionGrace || Time.time < boxAlertAt) return;
+            if (CurrentState == State.Chase || !IsInViewCone(playerPos)) return;
+            boxAlertAt = Time.time + BoxAlertInterval;
+            Investigate(level.WorldToCell(playerPos));
+        }
+
         void BeginReturn()
         {
             CurrentState = State.Return;
@@ -370,7 +533,7 @@ namespace HellSchool
         /// <summary>Returns false when the player was caught and the teacher was reset.</summary>
         bool UpdateChase(float dt, Vector2 pos, Vector2 playerPos, bool canSee)
         {
-            if (Vector2.Distance(pos, playerPos) < CatchDistance && gm.CanCatch)
+            if (!player.IsHidden && Vector2.Distance(pos, playerPos) < CatchDistance && gm.CanCatch)
             {
                 gm.Caught(TeacherName);
                 return false;
@@ -411,7 +574,7 @@ namespace HellSchool
         void OnNoise(Vector2 position, float radius)
         {
             if (config == null || level == null || body == null) return;
-            if (CurrentState == State.Chase) return;
+            if (CurrentState == State.Chase || (CurrentState == State.Inspect && inspectCertain)) return;
             if (gm != null && (gm.InputBlocked || gm.SuspicionGrace)) return;
             if (Vector2.Distance(body.position, position) > radius) return;
 
@@ -424,9 +587,17 @@ namespace HellSchool
 
         // ---------------------------------------------------------------- vision
 
-        bool CanSeePlayer(Vector2 pos, Vector2 target)
+        /// <summary>True if this teacher sees the player right now (cone, walls and hiding rules).</summary>
+        public bool SeesPlayerNow() => CanSeePlayer(body.position, player.Position);
+
+        /// <summary>Geometry only: the point is inside the cone and no wall is in the way.</summary>
+        public bool IsInViewCone(Vector2 target) => InCone(body.position, target);
+
+        bool CanSeePlayer(Vector2 pos, Vector2 target) =>
+            InCone(pos, target) && PlayerVisibility.CanBeSeenBy(this, Vector2.Distance(pos, target), pos);
+
+        bool InCone(Vector2 pos, Vector2 target)
         {
-            if (player.IsHidden) return false;
             Vector2 to = target - pos;
             float dist = to.magnitude;
             if (dist > config.visionRange) return false;

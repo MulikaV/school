@@ -34,6 +34,15 @@ namespace HellSchool
         public float[] facingSeconds;
         public float turnSeconds = 3f;
 
+        [Header("Habits (hiding spots)")]
+        /// <summary>Passing a locker or stall within this many cells, may open it (0 = never).</summary>
+        public float inspectRadius;
+        /// <summary>Probability to open a spot each time it gets within <see cref="inspectRadius"/>.</summary>
+        public float inspectChance;
+        /// <summary>Knocks on lockers within this many cells of the post (0 = never).</summary>
+        public float knockRadius;
+        public float knockSeconds = 10f;
+
         [Header("Movement")]
         public float walkSpeed = 2.2f;
         public float chaseSpeed = 4.6f;
