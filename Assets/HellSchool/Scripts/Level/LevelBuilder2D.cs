@@ -92,6 +92,50 @@ namespace HellSchool
             return best;
         }
 
+        /// <summary>Like <see cref="NearestWalkable"/>, but only cells with no wall between them and <paramref name="from"/>.</summary>
+        public Vector2Int? NearestWalkableInSight(Vector2Int cell, Vector2 from, int maxRadius = 3)
+        {
+            Vector2Int? best = null;
+            float bestDist = float.MaxValue;
+            for (int dx = -maxRadius; dx <= maxRadius; dx++)
+                for (int dy = -maxRadius; dy <= maxRadius; dy++)
+                {
+                    var c = new Vector2Int(cell.x + dx, cell.y + dy);
+                    float d = dx * dx + dy * dy;
+                    if (d >= bestDist || !IsWalkable(c) || !HasLineOfSight(from, CellToWorld(c))) continue;
+                    bestDist = d;
+                    best = c;
+                }
+            return best;
+        }
+
+        // ---------------------------------------------------------------- walls
+
+        readonly RaycastHit2D[] wallHits = new RaycastHit2D[8];
+
+        /// <summary>Distance along the ray to the first wall (only the Walls tilemap collider counts), or maxDist.</summary>
+        public float WallDistance(Vector2 origin, Vector2 dir, float maxDist)
+        {
+            var filter = new ContactFilter2D();
+            filter.NoFilter();
+            int n = Physics2D.Raycast(origin, dir, filter, wallHits, maxDist);
+            float best = maxDist;
+            for (int i = 0; i < n; i++)
+            {
+                Collider2D c = wallHits[i].collider;
+                if (c == null || c.gameObject != WallMap.gameObject) continue;
+                if (wallHits[i].distance < best) best = wallHits[i].distance;
+            }
+            return best;
+        }
+
+        public bool HasLineOfSight(Vector2 from, Vector2 to)
+        {
+            Vector2 d = to - from;
+            float dist = d.magnitude;
+            return dist < 0.01f || WallDistance(from, d / dist, dist) >= dist - 0.01f;
+        }
+
         // ---------------------------------------------------------------- lifecycle
 
         void Awake()

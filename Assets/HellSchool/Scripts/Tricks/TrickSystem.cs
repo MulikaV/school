@@ -25,6 +25,9 @@ namespace HellSchool
         const float VoiceRange = 20f;
         const float VoiceRecharge = 45f;
         const float TrapReach = 0.7f;
+        /// <summary>A noticed trap nobody can walk to disappears after this.</summary>
+        const float ConfiscateTimeout = 2f;
+        public const string ConfiscateLine = "Ага, ловушка!";
         const string TooMany = "Уже две ловушки — больше нельзя";
 
         static readonly Vector2Int OfficeCell = new Vector2Int(46, 5);
@@ -44,6 +47,7 @@ namespace HellSchool
             public readonly HashSet<TeacherAI> Witnesses = new HashSet<TeacherAI>();
             public readonly List<GameObject> Visuals = new List<GameObject>();
             public float ExpiresAt = float.PositiveInfinity;
+            public float ConfiscateAt = float.PositiveInfinity;
         }
 
         class Phone
@@ -220,7 +224,8 @@ namespace HellSchool
 
         bool Throw(ItemKind item, TrickKind kind, Vector2Int cell)
         {
-            var target = level.NearestWalkable(cell);
+            // never on the other side of a wall
+            var target = level.NearestWalkableInSight(cell, player.Position);
             if (!target.HasValue) return false;
             Vector2 to = level.CellToWorld(target.Value);
             thrown.RemoveAll(t => t == null);
@@ -252,7 +257,7 @@ namespace HellSchool
 
         bool PlacePhone(Vector2Int cell)
         {
-            if (!level.IsWalkable(cell)) return Refuse("Телефон кладут на пол");
+            if (!level.IsWalkable(cell) || !InSight(cell)) return Refuse("Телефон кладут на пол");
             phones.Add(new Phone
             {
                 Cell = cell,
@@ -379,6 +384,8 @@ namespace HellSchool
             return false;
         }
 
+        bool InSight(Vector2Int cell) => level.HasLineOfSight(player.Position, level.CellToWorld(cell));
+
         public bool HasTrap(TrickKind kind)
         {
             foreach (var trap in traps)
@@ -424,7 +431,7 @@ namespace HellSchool
         bool PlaceSoap(Vector2Int cell)
         {
             if (traps.Count >= MaxTraps) return Refuse(TooMany);
-            if (!level.IsWalkable(cell) || level.IsExit(cell) || TrapAt(cell)) return Refuse("Мыло кладут на свободный пол");
+            if (!level.IsWalkable(cell) || !InSight(cell) || level.IsExit(cell) || TrapAt(cell)) return Refuse("Мыло кладут на свободный пол");
             var trap = new Trap { Kind = TrickKind.Soap };
             trap.Cells.Add(cell);
             trap.Visuals.Add(Visual("Soap", cell, TrickSprites.Icon(ItemKind.Soap), 0.6f));
@@ -452,7 +459,7 @@ namespace HellSchool
         bool PlaceBucket(Vector2Int cell)
         {
             if (traps.Count >= MaxTraps) return Refuse(TooMany);
-            if (LevelMap.At(cell.x, cell.y) != 'D' || TrapAt(cell)) return Refuse("Ведро ставят над дверью класса");
+            if (LevelMap.At(cell.x, cell.y) != 'D' || !InSight(cell) || TrapAt(cell)) return Refuse("Ведро ставят над дверью класса");
             var trap = new Trap { Kind = TrickKind.Bucket };
             trap.Cells.Add(cell);
             // the whole doorway (two cells wide)
@@ -497,14 +504,60 @@ namespace HellSchool
                         // one go per teacher, whether it worked or not
                         trap.Immune.Add(t);
                         // a puddle stays for the next one, everything else is used up
-                        if (t.SpringTrap(trap.Kind) && trap.Kind != TrickKind.Puddle)
+                        bool worked = t.SpringTrap(trap.Kind);
+                        if (trap.Kind == TrickKind.Puddle) continue;
+                        if (worked)
                         {
                             used = true;
                             break;
                         }
+                        trap.Witnesses.Add(t); // saw through it: will take it away
                     }
+                if (!used) used = UpdateConfiscation(trap);
                 if (used) RemoveTrap(i);
             }
+        }
+
+        // Sends a free witness to the trap. True when nobody can get there and the time is up.
+        bool UpdateConfiscation(Trap trap)
+        {
+            if (trap.Witnesses.Count == 0) return false;
+            Vector2Int cell = trap.Cells[0];
+            foreach (var t in trap.Witnesses)
+                if (t.IsConfiscating(cell))
+                {
+                    trap.ConfiscateAt = float.PositiveInfinity;
+                    return false;
+                }
+
+            TeacherAI stuck = null;
+            foreach (var t in trap.Witnesses)
+            {
+                if (!t.IsFreeToConfiscate) continue;
+                if (t.Confiscate(cell, () => traps.Contains(trap), () =>
+                    {
+                        int index = traps.IndexOf(trap);
+                        if (index >= 0) RemoveTrap(index);
+                    }))
+                {
+                    trap.ConfiscateAt = float.PositiveInfinity;
+                    return false;
+                }
+                stuck = t;
+            }
+
+            // The timeout only runs while a free witness is actually stuck; if every witness is
+            // busy (chase, distraction...), wait until one is free again.
+            if (stuck == null)
+            {
+                trap.ConfiscateAt = float.PositiveInfinity;
+                return false;
+            }
+            if (float.IsPositiveInfinity(trap.ConfiscateAt))
+                trap.ConfiscateAt = Time.time + ConfiscateTimeout;
+            if (Time.time < trap.ConfiscateAt) return false;
+            stuck.Say(ConfiscateLine);
+            return true;
         }
 
         bool Touches(TeacherAI teacher, Trap trap)

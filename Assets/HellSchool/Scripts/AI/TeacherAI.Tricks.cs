@@ -34,6 +34,11 @@ namespace HellSchool
         bool distractTimed;
         Func<TeacherAI, bool> distractOnArrive;
 
+        // taking away a trap
+        Vector2Int confiscateCell;
+        Func<bool> confiscateStillThere;
+        Action confiscateTake;
+
         // trap, leaving, desk
         float stunTimer;
         bool stuckOnChair;
@@ -151,12 +156,13 @@ namespace HellSchool
                 return 0f;
             }
 
+            var walkable = level.NearestWalkable(stay ? level.WorldToCell(body.position) : cell);
+            if (!walkable.HasValue) return -1f;
+
+            // counted only now: the distraction really takes effect
             float factor = Habituate(kind);
             if (factor <= 0f) return 0f;
             seconds *= factor * DurationMultiplier(kind);
-
-            var walkable = level.NearestWalkable(stay ? level.WorldToCell(body.position) : cell);
-            if (!walkable.HasValue) return -1f;
 
             LeaveChair();
             ClearPath();
@@ -347,7 +353,41 @@ namespace HellSchool
         {
             Suspicion = Mathf.Min(MaxHeardSuspicion, Suspicion + 0.5f);
             Say("Я всё видел" + (Has(TeacherTrait.PhoneInRoom) || Has(TeacherTrait.Strict) ? "а!" : "!"));
-            if (CurrentState != State.Chase) ClearPath();
+            // re-path around the trap; an inspection keeps its path (it cannot rebuild it)
+            if (CurrentState != State.Chase && CurrentState != State.Inspect) ClearPath();
+        }
+
+        // ---------------------------------------------------------------- confiscating a trap
+
+        /// <summary>On the route, at the post or at the desk: may go and take a trap away.</summary>
+        public bool IsFreeToConfiscate =>
+            !leaving && (CurrentState == State.Patrol || CurrentState == State.Post ||
+                         CurrentState == State.Return || CurrentState == State.Sit);
+
+        public bool IsConfiscating(Vector2Int cell) => CurrentState == State.Confiscate && confiscateCell == cell;
+
+        /// <summary>Walk to a noticed trap and take it away. False when there is no way there.</summary>
+        /// <param name="stillThere">False once the trap is gone by other means.</param>
+        /// <param name="take">Removes the trap.</param>
+        public bool Confiscate(Vector2Int cell, Func<bool> stillThere, Action take)
+        {
+            if (!CanReach(cell) || !StartPathTo(cell)) return false;
+            LeaveChair();
+            CurrentState = State.Confiscate;
+            confiscateCell = cell;
+            confiscateStillThere = stillThere;
+            confiscateTake = take;
+            return true;
+        }
+
+        void UpdateConfiscate()
+        {
+            if (confiscateStillThere == null || !confiscateStillThere()) { BeginReturn(); return; }
+            if (!hasPath && !StartPathTo(confiscateCell)) { BeginReturn(); return; }
+            if (!Follow(WalkSpeed)) return;
+            Say(TrickSystem.ConfiscateLine);
+            confiscateTake();
+            BeginReturn();
         }
 
         bool Avoids(Vector2Int cell) => TrickSystem.Instance != null && TrickSystem.Instance.IsAvoided(this, cell);
@@ -380,6 +420,13 @@ namespace HellSchool
         {
             if (!seated)
             {
+                // a cleared path is not an arrival: find the way to the chair again, or give up
+                if (!hasPath && (level.CellToWorld(config.sitCell) - body.position).sqrMagnitude > 0.09f &&
+                    (Avoids(config.sitCell) || !StartPathTo(config.sitCell)))
+                {
+                    BeginReturn();
+                    return;
+                }
                 if (hasPath && !Follow(WalkSpeed)) return;
                 seated = true;
                 animator.SetSitting(true);
@@ -442,6 +489,8 @@ namespace HellSchool
             goneTimer = 0f;
             glanceTimer = 0f;
             distractOnArrive = null;
+            confiscateStillThere = null;
+            confiscateTake = null;
             sitTimer = config.sitEvery;
             whistleAt = 0f;
             radioAt = 0f;

@@ -11,6 +11,7 @@ namespace HellSchool
     {
         public const int SlotCount = 2;
         public const float MaxRange = 6f;
+        const float WallMargin = 0.3f;
         const int ArcPoints = 17;
         const int CirclePoints = 48;
 
@@ -125,7 +126,22 @@ namespace HellSchool
             }
         }
 
-        // World point under the pointer, clamped to the range. Without a pointer (touch screen, no finger) ahead of the player.
+        // Stops the aim just before the first wall between the player and the point. A tall prop that is
+        // aimed at itself (the trophy case) stays a valid target.
+        Vector2 ClampToWalls(Vector2 from, Vector2 to)
+        {
+            Vector2 d = to - from;
+            float dist = d.magnitude;
+            if (dist < 0.01f) return to;
+            Vector2 dir = d / dist;
+            float wall = level.WallDistance(from, dir, dist);
+            if (wall >= dist) return to;
+            Vector2Int target = level.WorldToCell(to);
+            if (LevelMap.At(target.x, target.y) != '#' && level.WorldToCell(from + dir * (wall + 0.01f)) == target) return to;
+            return from + dir * Mathf.Max(0f, wall - WallMargin);
+        }
+
+        // World point under the pointer, clamped to the range and by walls. Without a pointer (touch screen, no finger) ahead of the player.
         Vector2 AimPoint()
         {
             Vector2 from = player.Position;
@@ -141,7 +157,7 @@ namespace HellSchool
                 }
             }
             float range = IsArmed ? ItemDefinition.Get(slots[Armed].Value).UseRange : MaxRange;
-            return from + Vector2.ClampMagnitude(offset, range);
+            return ClampToWalls(from, from + Vector2.ClampMagnitude(offset, range));
         }
 
         void Update()

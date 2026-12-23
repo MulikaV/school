@@ -67,7 +67,7 @@ namespace HellSchool
             {
                 case HideKind.Locker: return key + " — спрятаться в шкафчике";
                 case HideKind.ToiletStall: return key + " — закрыться в кабинке";
-                case HideKind.UnderDesk: return "Пригнись у парты — не двигайся";
+                case HideKind.UnderDesk: return "Встань у парты и замри — тебя не видно";
                 case HideKind.PlantCover: return "Замри за цветком: он прикрывает только со своей стороны";
                 case HideKind.CoatRack: return "У вешалок тебя не видно, пока не бежишь";
                 case HideKind.Crowd: return "Иди шагом в толпе — тебя не заметят";

@@ -12,7 +12,7 @@ namespace HellSchool
     /// </summary>
     public partial class TeacherAI : MonoBehaviour
     {
-        public enum State { Patrol, Post, Investigate, Chase, Return, Inspect, Distracted, Stunned, Gone, Sit }
+        public enum State { Patrol, Post, Investigate, Chase, Return, Inspect, Distracted, Stunned, Gone, Sit, Confiscate }
 
         const float SuspicionDecay = 0.35f;
         const float HidingDecayFactor = 2f;
@@ -267,6 +267,7 @@ namespace HellSchool
                     case State.Inspect: UpdateInspect(dt); break;
                     case State.Distracted: UpdateDistracted(dt); break;
                     case State.Sit: UpdateSit(dt); break;
+                    case State.Confiscate: UpdateConfiscate(); break;
                 }
             }
 
