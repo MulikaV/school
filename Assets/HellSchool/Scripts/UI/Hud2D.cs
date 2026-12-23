@@ -76,6 +76,9 @@ namespace HellSchool
             GUI.Label(new Rect(12, 60, 260, 24), "Поймали: " + gm.CatchCount, hintStyle);
             GUI.Label(new Rect(12, h - 32, w - 24, 24), "WASD / тап — идти, Shift — бег, Esc или II — пауза", hintStyle);
 
+            string room = CurrentRoomName();
+            if (room != null) GUI.Label(new Rect(12, 84, 260, 24), "Где ты: " + room, hintStyle);
+
             // On-screen pause button for phones (no Esc key there).
             var pauseRect = new Rect(w - 72, 8, 60, 50);
             pauseButtonScreenRect = new Rect(pauseRect.x * scale, pauseRect.y * scale, pauseRect.width * scale, pauseRect.height * scale);
@@ -90,6 +93,15 @@ namespace HellSchool
 
             if (gm.Won) DrawWin(w, h);
             else if (gm.Paused) DrawPause(w, h);
+        }
+
+        string CurrentRoomName()
+        {
+            if (level == null || level.Player == null) return null;
+            var cell = level.WorldToCell(level.Player.position);
+            foreach (var room in LevelMap.Rooms)
+                if (room.Area.Contains(cell)) return room.Text;
+            return "Коридор";
         }
 
         void DrawPause(float w, float h)

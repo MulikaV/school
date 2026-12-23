@@ -16,7 +16,7 @@ namespace HellSchool
     public class TeacherConfig
     {
         public string name = "Учитель";
-        public Color color = new Color(0.8f, 0.3f, 0.3f);
+        public CharacterLook look;
         public TeacherMode mode = TeacherMode.Post;
         public Vector2Int spawnCell;
 

@@ -27,7 +27,7 @@ namespace HellSchool
 
         LevelBuilder2D level;
         Rigidbody2D body;
-        Transform visual;
+        CharacterAnimator2D animator;
         Transform marker;
         Camera cam;
 
@@ -49,20 +49,15 @@ namespace HellSchool
             var circle = gameObject.AddComponent<CircleCollider2D>();
             circle.radius = Radius;
 
-            // Visual: generated circle with a nose, rotated towards the facing direction.
-            var visualGo = new GameObject("Visual");
-            visualGo.transform.SetParent(transform, false);
-            var sr = visualGo.AddComponent<SpriteRenderer>();
-            sr.sprite = ProceduralSprites.CircleWithNose(32,
-                new Color32(255, 140, 66, 255), new Color32(150, 70, 20, 255), new Color32(255, 235, 200, 255));
-            sr.sortingOrder = 10;
-            visual = visualGo.transform;
+            // Visual: a drawn schoolkid.
+            animator = CharacterAnimator2D.Attach(gameObject, CharacterLook.Leo);
+            animator.SetMotion(Vector2.zero, Vector2.down);
 
             // Marker showing where the player tapped.
             var markerGo = new GameObject("TapMarker");
             var msr = markerGo.AddComponent<SpriteRenderer>();
             msr.sprite = ProceduralSprites.Ring(32, new Color32(255, 255, 255, 220));
-            msr.sortingOrder = 5;
+            msr.sortingOrder = SortingOrders.TapMarker;
             markerGo.transform.localScale = Vector3.one * 0.6f;
             markerGo.SetActive(false);
             marker = markerGo.transform;
@@ -90,6 +85,7 @@ namespace HellSchool
                 desiredVelocity = Vector2.zero;
                 IsMoving = false;
                 IsRunning = false;
+                animator.SetMotion(Vector2.zero, Facing);
                 return;
             }
 
@@ -112,8 +108,9 @@ namespace HellSchool
             if (IsMoving)
             {
                 Facing = desiredVelocity.normalized;
-                visual.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(Facing.y, Facing.x) * Mathf.Rad2Deg);
             }
+            // actual velocity: no walking on the spot when pushing against a wall
+            animator.SetMotion(body.linearVelocity, IsMoving ? Facing : Vector2.zero);
 
             // Running makes noise that teachers can hear.
             if (IsRunning && IsMoving)
@@ -220,9 +217,9 @@ namespace HellSchool
                 body.linearVelocity = Vector2.zero;
                 CancelPath();
             }
-            else if (level.TryGetCheckpoint(cell, out Vector2 checkpoint))
+            else if (level.TryGetCheckpoint(cell, out int order, out Vector2 checkpoint))
             {
-                gm.SetCheckpoint(checkpoint);
+                gm.SetCheckpoint(order, checkpoint);
             }
         }
     }

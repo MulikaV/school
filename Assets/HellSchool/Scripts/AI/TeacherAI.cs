@@ -23,6 +23,9 @@ namespace HellSchool
         const float ChaseTurnSpeed = 600f;
         const int ConeRays = 24;
         const float BarWidth = 0.8f;
+        // above the head of the drawn person
+        const float BarHeight = 0.98f;
+        const float MarkerHeight = 1.3f;
 
         public State CurrentState { get; private set; }
         /// <summary>0..1; &gt;0 shows "?", 1 starts a chase.</summary>
@@ -34,6 +37,7 @@ namespace HellSchool
         PlayerController2D player;
         GameManager2D gm;
         GameObject wallObject;
+        GameObject furnitureObject;
         Rigidbody2D body;
 
         // movement
@@ -63,7 +67,7 @@ namespace HellSchool
         ContactFilter2D filter;
 
         // visuals
-        Transform visual;
+        CharacterAnimator2D animator;
         Mesh coneMesh;
         Material coneMaterial;
         Vector3[] coneVerts;
@@ -114,6 +118,7 @@ namespace HellSchool
             level = builder;
             player = playerController;
             wallObject = builder.WallMap.gameObject;
+            furnitureObject = builder.FurnitureMap != null ? builder.FurnitureMap.gameObject : null;
             gm = GameManager2D.Instance;
             if (gm != null) gm.TeachersReset += ResetToSpawn;
             BuildVisuals();
@@ -165,6 +170,7 @@ namespace HellSchool
             if (gm.InputBlocked)
             {
                 velocity = Vector2.zero;
+                ApplyVisuals();
                 return;
             }
 
@@ -377,9 +383,10 @@ namespace HellSchool
                 return true;
             }
 
-            if (canSee)
+            if (canSee && StraightLineClear(pos, playerPos))
             {
-                // Straight line to the player, nothing in between.
+                // Straight line to the player, no wall or furniture in between
+                // (sight passes over low furniture, but the body cannot).
                 waypoints.Clear();
                 waypoints.Add(playerPos);
                 wpIndex = 0;
@@ -448,6 +455,24 @@ namespace HellSchool
             return best;
         }
 
+        /// <summary>True if a teacher-sized circle can move straight from a to b without hitting walls or furniture.</summary>
+        bool StraightLineClear(Vector2 a, Vector2 b)
+        {
+            Vector2 d = b - a;
+            float dist = d.magnitude;
+            if (dist < 0.01f) return true;
+            int n = Physics2D.CircleCast(a, BodyCastRadius, d / dist, filter, hitBuffer, dist);
+            for (int i = 0; i < n; i++)
+            {
+                Collider2D c = hitBuffer[i].collider;
+                if (c == null) continue;
+                if (c.gameObject == wallObject || (furnitureObject != null && c.gameObject == furnitureObject)) return false;
+            }
+            return true;
+        }
+
+        const float BodyCastRadius = 0.3f;
+
         // ---------------------------------------------------------------- pathing
 
         void ClearPath()
@@ -503,16 +528,7 @@ namespace HellSchool
 
         void BuildVisuals()
         {
-            Color c = config.color;
-            var body32 = (Color32)c;
-            var outline = (Color32)new Color(c.r * 0.55f, c.g * 0.55f, c.b * 0.55f, 1f);
-
-            var visualGo = new GameObject("Visual");
-            visualGo.transform.SetParent(transform, false);
-            var sr = visualGo.AddComponent<SpriteRenderer>();
-            sr.sprite = ProceduralSprites.CircleWithNose(32, body32, outline, new Color32(255, 235, 200, 255));
-            sr.sortingOrder = 9;
-            visual = visualGo.transform;
+            animator = CharacterAnimator2D.Attach(gameObject, config.look);
 
             // Vision cone mesh.
             var coneGo = new GameObject("VisionCone");
@@ -521,7 +537,7 @@ namespace HellSchool
             var mr = coneGo.AddComponent<MeshRenderer>();
             coneMaterial = new Material(Shader.Find("Sprites/Default"));
             mr.sharedMaterial = coneMaterial;
-            mr.sortingOrder = 2;
+            mr.sortingOrder = SortingOrders.VisionCone;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
 
@@ -544,7 +560,7 @@ namespace HellSchool
             // "?" / "!" marker above the head.
             var markerGo = new GameObject("Marker");
             markerGo.transform.SetParent(transform, false);
-            markerGo.transform.localPosition = new Vector3(0f, 0.95f, 0f);
+            markerGo.transform.localPosition = new Vector3(0f, MarkerHeight, 0f);
             markerText = markerGo.AddComponent<TextMesh>();
             Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             markerText.font = font;
@@ -556,30 +572,31 @@ namespace HellSchool
             markerText.text = "";
             var markerRenderer = markerGo.GetComponent<MeshRenderer>();
             markerRenderer.sharedMaterial = font.material;
-            markerRenderer.sortingOrder = 21;
+            markerRenderer.sortingOrder = SortingOrders.Marker;
 
             // Suspicion bar: dark background and a fill that grows left to right.
             barBackground = new GameObject("BarBackground");
             barBackground.transform.SetParent(transform, false);
-            barBackground.transform.localPosition = new Vector3(0f, 0.62f, 0f);
+            barBackground.transform.localPosition = new Vector3(0f, BarHeight, 0f);
             barBackground.transform.localScale = new Vector3(BarWidth + 0.06f, 0.14f, 1f);
             var bgRenderer = barBackground.AddComponent<SpriteRenderer>();
             bgRenderer.sprite = ProceduralSprites.Make(4, (x, y) => new Color32(255, 255, 255, 255));
             bgRenderer.color = new Color(0f, 0f, 0f, 0.65f);
-            bgRenderer.sortingOrder = 20;
+            bgRenderer.sortingOrder = SortingOrders.BarBackground;
 
             var fillGo = new GameObject("BarFill");
             fillGo.transform.SetParent(transform, false);
             barFill = fillGo.transform;
             barFillRenderer = fillGo.AddComponent<SpriteRenderer>();
             barFillRenderer.sprite = bgRenderer.sprite;
-            barFillRenderer.sortingOrder = 21;
+            barFillRenderer.sortingOrder = SortingOrders.BarFill;
         }
 
         void ApplyVisuals()
         {
-            if (visual == null) return;
-            visual.rotation = Quaternion.Euler(0f, 0f, facingAngle);
+            if (animator == null) return;
+            float radians = facingAngle * Mathf.Deg2Rad;
+            animator.SetMotion(velocity, new Vector2(Mathf.Cos(radians), Mathf.Sin(radians)));
 
             bool chasing = CurrentState == State.Chase;
             Color tint = chasing ? ChaseColor : (Suspicion > 0.001f ? SuspiciousColor : CalmColor);
@@ -607,7 +624,7 @@ namespace HellSchool
             if (showBar)
             {
                 float w = BarWidth * Mathf.Clamp01(Suspicion);
-                barFill.localPosition = new Vector3(-BarWidth * 0.5f + w * 0.5f, 0.62f, 0f);
+                barFill.localPosition = new Vector3(-BarWidth * 0.5f + w * 0.5f, BarHeight, 0f);
                 barFill.localScale = new Vector3(Mathf.Max(0.001f, w), 0.08f, 1f);
                 barFillRenderer.color = Color.Lerp(SuspiciousColor, ChaseColor, Suspicion);
             }

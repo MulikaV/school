@@ -33,24 +33,6 @@ namespace HellSchool
                 x == 0 || y == 0 || x == size - 1 || y == size - 1 ? border : fill);
         }
 
-        /// <summary>Filled circle with a small "nose" on the right (+X) side showing facing direction.</summary>
-        public static Sprite CircleWithNose(int size, Color32 body, Color32 outline, Color32 nose)
-        {
-            float c = (size - 1) * 0.5f;
-            float r = size * 0.5f - 1.5f;
-            return Make(size, (x, y) =>
-            {
-                float dx = x - c, dy = y - c;
-                float d = Mathf.Sqrt(dx * dx + dy * dy);
-                // nose: small disc near the right edge
-                float nx = x - (c + r * 0.6f);
-                if (nx * nx + dy * dy <= size * size * 0.018f) return nose;
-                if (d <= r - 1.2f) return body;
-                if (d <= r) return outline;
-                return Clear;
-            });
-        }
-
         /// <summary>Hollow ring, used as the "tapped here" marker.</summary>
         public static Sprite Ring(int size, Color32 color)
         {

@@ -11,41 +11,104 @@ namespace HellSchool
     {
         public static readonly IReadOnlyList<TeacherConfig> All = new List<TeacherConfig>
         {
-            // Classroom 108: stands at the board (west wall), mostly faces it, glances at the room.
+            // Classroom 108: stands at the board (north wall), 5 s facing it, 2 s facing the room.
             new TeacherConfig
             {
                 name = "Мария Ивановна",
-                color = new Color(0.86f, 0.30f, 0.45f),
+                look = new CharacterLook
+                {
+                    skin = new Color32(244, 204, 168, 255), hair = new Color32(116, 66, 44, 255),
+                    hairStyle = HairStyle.Bun,
+                    shirt = new Color32(146, 82, 178, 255), trousers = new Color32(132, 70, 164, 255), skirt = true,
+                    accessory = Accessory.Glasses,
+                    bodyScale = 1f,
+                },
                 mode = TeacherMode.Post,
-                spawnCell = new Vector2Int(2, 7),
-                facings = new[] { Vector2.left, Vector2.right },
+                spawnCell = new Vector2Int(9, 43),
+                facings = new[] { Vector2.up, Vector2.down },
                 facingSeconds = new[] { 5f, 2f },
-                visionRange = 6f,
-                visionAngle = 70f,
+                visionRange = 9.5f,
+                visionAngle = 80f,
             },
-            // Duty teacher: ping-pong along the locker corridor on the 8th row.
-            // Only the bottom row y = 4 stays fully outside his cone (row 5 is partly visible),
-            // so a careful student can slip past along the lower wall.
+            // Duty teacher: big loop around classroom 112 (north corridor, central corridor, south corridor,
+            // west passage). Four corners: peek before turning, or follow behind him.
             new TeacherConfig
             {
                 name = "Дежурный Петров",
-                color = new Color(0.30f, 0.55f, 0.85f),
+                look = new CharacterLook
+                {
+                    skin = new Color32(232, 180, 142, 255), hair = new Color32(110, 100, 96, 255),
+                    hairStyle = HairStyle.Bald,
+                    shirt = new Color32(148, 154, 168, 255), trousers = new Color32(104, 108, 122, 255),
+                    accessory = Accessory.Whistle,
+                    bodyScale = 1.05f, wide = true,
+                },
                 mode = TeacherMode.Patrol,
-                spawnCell = new Vector2Int(14, 8),
-                waypoints = new[] { new Vector2Int(14, 8), new Vector2Int(32, 8) },
+                spawnCell = new Vector2Int(30, 30),
+                waypoints = new[] { new Vector2Int(30, 30), new Vector2Int(42, 30), new Vector2Int(42, 11), new Vector2Int(19, 11), new Vector2Int(19, 30) },
+                loop = true,
+                waitSeconds = 1f,
+                visionRange = 5f,
+                visionAngle = 70f,
+            },
+            // History teacher: teachers' room -> cafeteria -> east passage -> back to the teachers' room.
+            new TeacherConfig
+            {
+                name = "Историк Борис Петрович",
+                look = new CharacterLook
+                {
+                    skin = new Color32(240, 196, 156, 255), hair = new Color32(56, 38, 34, 255),
+                    hairStyle = HairStyle.Short,
+                    shirt = new Color32(142, 96, 58, 255), trousers = new Color32(86, 68, 56, 255),
+                    accessory = Accessory.Tie | Accessory.Beard,
+                    bodyScale = 1f, wide = true,
+                },
+                mode = TeacherMode.Patrol,
+                spawnCell = new Vector2Int(58, 37),
+                waypoints = new[] { new Vector2Int(58, 37), new Vector2Int(52, 23), new Vector2Int(58, 19), new Vector2Int(64, 19), new Vector2Int(64, 31) },
+                loop = true,
+                waitSeconds = 2f,
+                visionRange = 5f,
+                visionAngle = 70f,
+            },
+            // Head of studies: south corridor, the turn and the lower corridor by the principal's office.
+            // The cloakroom is the way around her.
+            new TeacherConfig
+            {
+                name = "Завуч Тамара Олеговна",
+                look = new CharacterLook
+                {
+                    skin = new Color32(244, 208, 180, 255), hair = new Color32(178, 180, 192, 255),
+                    hairStyle = HairStyle.Bun,
+                    shirt = new Color32(40, 52, 104, 255), trousers = new Color32(34, 44, 90, 255), skirt = true,
+                    accessory = Accessory.Clipboard,
+                    bodyScale = 1f,
+                },
+                mode = TeacherMode.Patrol,
+                spawnCell = new Vector2Int(47, 11),
+                waypoints = new[] { new Vector2Int(47, 11), new Vector2Int(54, 11), new Vector2Int(54, 3), new Vector2Int(62, 3) },
                 loop = false,
                 waitSeconds = 2f,
                 visionRange = 5f,
                 visionAngle = 70f,
             },
-            // Guard Clark: hall before the fountain, looks west and slightly down, then west and slightly up (swap lanes when he turns).
+            // Guard Clark: at his desk in the entrance hall, looks west-south-west then west-north-west.
+            // Pass above him while he looks down and below him while he looks up.
             new TeacherConfig
             {
                 name = "Охранник Кларк",
-                color = new Color(0.25f, 0.30f, 0.38f),
+                look = new CharacterLook
+                {
+                    skin = new Color32(172, 120, 86, 255), hair = new Color32(36, 28, 32, 255),
+                    hairStyle = HairStyle.Short,
+                    shirt = new Color32(52, 54, 66, 255), trousers = new Color32(40, 42, 52, 255),
+                    accessory = Accessory.Cap,
+                    accent = new Color32(38, 40, 52, 255),
+                    bodyScale = 1.1f, wide = true,
+                },
                 mode = TeacherMode.Post,
-                spawnCell = new Vector2Int(51, 7),
-                facings = new[] { new Vector2(-1f, -0.53f), new Vector2(-1f, 0.53f) },
+                spawnCell = new Vector2Int(74, 15),
+                facings = new[] { new Vector2(-1f, -0.5f), new Vector2(-1f, 0.5f) },
                 turnSeconds = 3f,
                 visionRange = 6f,
                 visionAngle = 60f,

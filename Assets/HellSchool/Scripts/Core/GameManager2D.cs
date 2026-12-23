@@ -16,6 +16,8 @@ namespace HellSchool
         public bool Paused { get; private set; }
         public bool HasCheckpoint { get; private set; }
         public Vector2 LastCheckpoint { get; private set; }
+        /// <summary>Order number of the last checkpoint along the route (0 = none yet).</summary>
+        public int LastCheckpointOrder { get; private set; }
 
         /// <summary>Fired when the player touches a checkpoint for the first time.</summary>
         public event System.Action CheckpointReached;
@@ -75,13 +77,13 @@ namespace HellSchool
         }
 
         /// <summary>
-        /// Remembers a checkpoint; returns true if it is a new one. The level runs left to right,
-        /// so only a checkpoint further right than the current one counts: walking back never
-        /// moves the respawn point backwards or repeats the toast.
+        /// Remembers a checkpoint; returns true if it is a new one. Only a higher order number than the
+        /// current one counts: walking back never moves the respawn point backwards or repeats the toast.
         /// </summary>
-        public bool SetCheckpoint(Vector2 position)
+        public bool SetCheckpoint(int order, Vector2 position)
         {
-            if (HasCheckpoint && position.x <= LastCheckpoint.x + 0.01f) return false;
+            if (order <= LastCheckpointOrder) return false;
+            LastCheckpointOrder = order;
             HasCheckpoint = true;
             LastCheckpoint = position;
             CheckpointReached?.Invoke();
