@@ -110,7 +110,7 @@ namespace HellSchool
 
         public void WearBox(BoxPickup pickup)
         {
-            if (Spot != null || WearingBox || pickup == null) return;
+            if (Spot != null || WearingBox || pickup == null || !pickup.isActiveAndEnabled) return;
             box = pickup;
             WearingBox = true;
             box.gameObject.SetActive(false);
@@ -124,6 +124,7 @@ namespace HellSchool
             if (box == null) return;
             box.transform.position = player.Position;
             box.gameObject.SetActive(true);
+            box = null; // the partner may wear it next
         }
 
         /// <summary>After a catch: out of any spot, box back to its own place.</summary>

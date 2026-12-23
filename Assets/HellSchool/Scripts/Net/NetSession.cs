@@ -20,6 +20,8 @@ namespace HellSchool
         const float PingInterval = 1f;
         const float SilenceLimit = 12f;
         const float HelloLimit = 5f;
+        /// <summary>A partner this silent gives way to a newcomer: probably the same one coming back.</summary>
+        const float StaleAfter = 3f;
 
         enum Role { None, Host, Client }
 
@@ -169,6 +171,7 @@ namespace HellSchool
                 return;
             }
             if (incoming == null) return;
+            if (link != null && Time.realtimeSinceStartup - lastHeard > StaleAfter) LinkLost();
             if (link != null) incoming.Dispose(); // two are already playing
             else UseLink(incoming);
         }
@@ -207,6 +210,7 @@ namespace HellSchool
             }
             if (!had) return;
 
+            GameFlow.PartnerLeft();
             // the host goes on alone, the partner can come back with the same code
             var partner = PlayerController2D.BySlot(1);
             if (partner != null)
@@ -218,6 +222,7 @@ namespace HellSchool
             var gm = GameManager2D.Instance;
             if (gm == null) return;
             gm.PartnerLeft();
+            gm.SetMenuOpen(gm.MenuOpen); // alone, an open menu stops the game again
             gm.ShowLocalBanner("Напарник отключился. Код для входа: " + code, 5f);
         }
 

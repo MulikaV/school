@@ -69,6 +69,9 @@ namespace HellSchool
             RebuildPending = true;
         }
 
+        /// <summary>The host goes on alone; also when a level for two is only about to be built.</summary>
+        public static void PartnerLeft() => Coop = false;
+
         public static void Restart() => StartLevel(LevelIndex);
 
         /// <summary>When hosting, the partner goes to the menu too and stays connected.</summary>
