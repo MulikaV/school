@@ -12,6 +12,8 @@ namespace HellSchool
         public const int SlotCount = 2;
         public const float MaxRange = 6f;
         const float WallMargin = 0.3f;
+        /// <summary>Aiming this close to the partner means giving, not throwing.</summary>
+        const float PassRange = 0.9f;
         const int ArcPoints = 17;
         const int CirclePoints = 48;
 
@@ -33,16 +35,15 @@ namespace HellSchool
         {
             player = controller;
             level = builder;
+            gm = GameManager2D.Instance;
+            if (!player.IsLocal) return; // the partner aims on their own device
             lineMaterial = new Material(Shader.Find("Sprites/Default"));
             arc = NewLine("AimArc", ArcPoints, false, 0.08f);
             circle = NewLine("AimNoise", CirclePoints, true, 0.05f);
-            gm = GameManager2D.Instance;
-            if (gm != null) gm.PlayerCaught += CancelArm;
         }
 
         void OnDestroy()
         {
-            if (gm != null) gm.PlayerCaught -= CancelArm;
             if (arc != null) Destroy(arc.gameObject);
             if (circle != null) Destroy(circle.gameObject);
             if (lineMaterial != null) Destroy(lineMaterial);
@@ -90,7 +91,7 @@ namespace HellSchool
         /// <summary>Arms a filled slot; the same slot again cancels.</summary>
         public void ToggleArm(int index)
         {
-            if (gm != null && gm.InputBlocked) return;
+            if (player.IsDetained || (gm != null && gm.InputBlocked)) return;
             pressing = false;
             if (index == Armed || !slots[index].HasValue || player.IsHidden) Armed = -1;
             else Armed = index;
@@ -113,17 +114,56 @@ namespace HellSchool
             if (Hud2D.IsOverUi(GameInput.PointerScreenPosition)) return; // released over a button: no throw
             var kind = slots[Armed].Value;
             var cell = level.WorldToCell(AimPoint());
-            if (ItemUse.TryUse(kind, cell, player))
+            int slot = Armed;
+            Armed = -1;
+            if (NetSession.IsClient) NetSession.SendUseItem(slot, cell);
+            else Use(slot, kind, cell);
+        }
+
+        void Use(int slot, ItemKind kind, Vector2Int cell)
+        {
+            if (PassToPartner(kind, cell) || ItemUse.TryUse(kind, cell, player)) slots[slot] = null;
+            else player.Interaction.Say(ItemUse.Refusal ?? "Здесь это не сработает");
+        }
+
+        // Aiming at the partner hands the thing over.
+        bool PassToPartner(ItemKind kind, Vector2Int cell)
+        {
+            Vector2 target = level.CellToWorld(cell);
+            foreach (var partner in PlayerController2D.All)
             {
-                slots[Armed] = null;
-                Armed = -1;
+                if (partner == player || partner.IsHidden || Vector2.Distance(partner.Position, target) > PassRange) continue;
+                if (!level.HasLineOfSight(player.Position, partner.Position) || !partner.Items.TryAdd(kind)) continue;
+                partner.Interaction.Say("Напарник передал: " + ItemDefinition.Get(kind).Name);
+                return true;
             }
-            else
-            {
-                var interaction = GetComponent<PlayerInteraction>();
-                if (interaction != null) interaction.Say(ItemUse.Refusal ?? "Здесь это не сработает");
-                Armed = -1;
-            }
+            return false;
+        }
+
+        /// <summary>On the host: the client's player threw or placed the item of this slot.</summary>
+        public void UseForClient(int slot, Vector2Int cell)
+        {
+            if (slot < 0 || slot >= SlotCount || !slots[slot].HasValue || player.IsHidden || player.IsDetained) return;
+            var kind = slots[slot].Value;
+            // one more cell of slack: the player went on while the message was on its way
+            if (Vector2.Distance(level.CellToWorld(cell), player.Position) > ItemDefinition.Get(kind).UseRange + 1.7f) return;
+            Use(slot, kind, cell);
+        }
+
+        // ---------------------------------------------------------------- network: 0 = empty, otherwise kind + 1
+
+        public byte NetSlot(int index) => slots[index].HasValue ? (byte)((int)slots[index].Value + 1) : (byte)0;
+
+        public void SetFromNet(byte item0, byte item1)
+        {
+            SetSlot(0, item0);
+            SetSlot(1, item1);
+        }
+
+        void SetSlot(int index, byte value)
+        {
+            slots[index] = value == 0 ? (ItemKind?)null : (ItemKind)(value - 1);
+            if (value == 0 && Armed == index) CancelArm();
         }
 
         // Stops the aim just before the first wall between the player and the point. A tall prop that is
@@ -162,7 +202,7 @@ namespace HellSchool
 
         void Update()
         {
-            if (level == null || (gm != null && gm.InputBlocked)) return;
+            if (level == null || !player.IsLocal || player.IsDetained || (gm != null && gm.InputBlocked)) return;
             if (GameInput.Slot1) ToggleArm(0);
             if (GameInput.Slot2) ToggleArm(1);
             if (IsArmed && GameInput.SecondaryDown) CancelArm();

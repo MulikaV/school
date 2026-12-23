@@ -5,7 +5,7 @@ namespace HellSchool
 {
     /// <summary>
     /// Safety net: if you press Play in an empty/sample scene without a LevelBuilder2D,
-    /// level 1 is created automatically.
+    /// the game starts anyway.
     /// </summary>
     public static class HellSchoolBootstrap
     {

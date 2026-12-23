@@ -30,8 +30,19 @@ namespace HellSchool
         public HideKind Kind { get; private set; }
         public Vector2Int Cell { get; private set; }
         public bool IsFull => Kind == HideKind.Locker || Kind == HideKind.ToiletStall;
-        /// <summary>True while the player is inside (full spots only).</summary>
-        public bool IsOccupied => PlayerHiding.Current != null && PlayerHiding.Current.Spot == this;
+        /// <summary>The player inside (full spots only), or null.</summary>
+        public PlayerController2D Occupant
+        {
+            get
+            {
+                foreach (var player in PlayerController2D.All)
+                    if (player.Hiding != null && player.Hiding.Spot == this) return player;
+                return null;
+            }
+        }
+        public bool IsOccupied => Occupant != null;
+        /// <summary>Everybody hides on their own device; the other one only hears about it.</summary>
+        public override bool RunsOnClient => true;
 
         /// <summary>Lockers and stalls of the level (the ones teachers can inspect).</summary>
         public static IReadOnlyList<HideSpot> FullSpots => Full;
@@ -53,7 +64,7 @@ namespace HellSchool
             Full.Remove(this);
         }
 
-        public override bool CanInteract(PlayerInteraction who) => IsFull;
+        public override bool CanInteract(PlayerInteraction who) => IsFull && !IsOccupied;
 
         public override string ActionLabel => "Спрятаться";
 

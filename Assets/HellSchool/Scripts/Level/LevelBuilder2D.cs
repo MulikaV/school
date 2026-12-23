@@ -5,8 +5,8 @@ using UnityEngine.Tilemaps;
 namespace HellSchool
 {
     /// <summary>
-    /// Builds level 1 from <see cref="LevelMap"/> at startup: a Grid with "Floor", "Walls"
-    /// (walls and tall props) and "Furniture" (low props) Tilemaps (tiles and sprites are generated at runtime), the player, the camera rig and the HUD.
+    /// Shows the menu or builds the level chosen in <see cref="GameFlow"/> from <see cref="LevelMap"/>: a Grid with "Floor", "Walls"
+    /// (walls and tall props) and "Furniture" (low props) Tilemaps (tiles and sprites are generated at runtime), the players, the camera rig and the HUD.
     /// Also answers walkability queries for pathfinding.
     /// </summary>
     [DefaultExecutionOrder(-100)]
@@ -29,7 +29,10 @@ namespace HellSchool
         public Vector2 ExitPosition { get; private set; }
         /// <summary>One position per checkpoint zone, ordered by checkpoint number.</summary>
         public IReadOnlyList<Vector2> CheckpointPositions => checkpointPositions;
+        /// <summary>The player of this device.</summary>
         public Transform Player { get; private set; }
+        /// <summary>Teachers of this level in spawn order.</summary>
+        public IReadOnlyList<TeacherConfig> Teachers { get; private set; }
         public Tilemap FloorMap { get; private set; }
         public Tilemap WallMap { get; private set; }
         public Tilemap FurnitureMap { get; private set; }
@@ -142,7 +145,13 @@ namespace HellSchool
         {
             Instance = this;
             transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity); // map coordinates are world coordinates
+            GameFlow.RebuildDone();
             Build();
+        }
+
+        void Update()
+        {
+            if (GameFlow.RebuildPending) Rebuild();
         }
 
         void OnDestroy()
@@ -150,9 +159,10 @@ namespace HellSchool
             if (Instance == this) Instance = null;
         }
 
-        /// <summary>Destroys and recreates everything (used when the scene itself cannot be reloaded).</summary>
-        public void Rebuild()
+        /// <summary>Throws the old level (or menu) away and builds what <see cref="GameFlow"/> asks for.</summary>
+        void Rebuild()
         {
+            GameFlow.RebuildDone();
             if (root != null)
             {
                 root.SetActive(false);
@@ -168,22 +178,39 @@ namespace HellSchool
             checkpointOrders.Clear();
             checkpointByCell.Clear();
             exitCells.Clear();
+            Interactable.ForgetNumbers();
+            Player = null;
+            LevelMap.Load(GameFlow.Level);
 
             root = new GameObject("Level");
             root.transform.SetParent(transform, false);
 
-            var gm = new GameObject("GameManager").AddComponent<GameManager2D>();
-            gm.transform.SetParent(root.transform, false);
-            gm.FallbackRestart = Rebuild;
-
             BuildTilemaps();
             BuildRoomLabels();
             FindZones();
+            if (GameFlow.InMenu)
+            {
+                // the empty school is the picture behind the menu
+                SetupCamera();
+                var menu = new GameObject("Menu").AddComponent<MainMenu>();
+                menu.transform.SetParent(root.transform, false);
+                return;
+            }
+
+            var gm = new GameObject("GameManager").AddComponent<GameManager2D>();
+            gm.transform.SetParent(root.transform, false);
+            gm.Init(this);
+
             SpawnInteractables();
-            SpawnPlayer();
+            SpawnPlayers();
             SpawnTeachers();
             SpawnStudents();
-            new GameObject("Tricks").AddComponent<TrickSystem>().Init(this, Player.GetComponent<PlayerController2D>(), root.transform);
+            new GameObject("Tricks").AddComponent<TrickSystem>().Init(this, root.transform);
+            if (LevelMap.Current.BellEvery > 0f)
+            {
+                var bell = new GameObject("Bell").AddComponent<SchoolBell>();
+                bell.transform.SetParent(root.transform, false);
+            }
             SetupCamera();
 
             var hud = new GameObject("HUD").AddComponent<Hud2D>();
@@ -386,6 +413,9 @@ namespace HellSchool
                         if ((x == s / 2 - 3 || x == s / 2 + 2) && y >= 5 && y <= 7) return new Color32(220, 226, 235, 255); // handles
                         return new Color32(66, 135, 220, 255);
                     });
+                case "propN": // closed roller shutter
+                    return ProceduralSprites.Make(s, (x, y) =>
+                        x == 0 || x == s - 1 || y == 0 ? Rgb(70, 74, 88) : y % 3 == 0 ? Rgb(118, 124, 140) : Rgb(158, 164, 180));
                 case "propY": // locker with a star
                 {
                     var locker = MakeSprite("propL");
@@ -599,44 +629,54 @@ namespace HellSchool
                     go.AddComponent<HideSpot>().Init(kind, cell);
                 }
 
-            foreach (var item in Level1Items.All)
+            foreach (var item in LevelMap.Current.Items)
                 ItemPickup.Spawn(parent, CellToWorld(item.Cell), item.Kind);
+
+            var objective = LevelMap.Current.Objective;
+            if (objective != null) ObjectivePickup.Spawn(parent, CellToWorld(objective.Cell), objective);
         }
 
         // ---------------------------------------------------------------- player & camera
 
-        void SpawnPlayer()
+        void SpawnPlayers()
         {
-            var go = new GameObject("Player");
-            go.transform.SetParent(root.transform, false);
-            go.transform.position = StartPosition;
-            var player = go.AddComponent<PlayerController2D>();
-            player.Init(this);
-            Player = go.transform;
+            int localSlot = NetSession.IsClient ? 1 : 0;
+            for (int slot = 0; slot < (GameFlow.Coop ? 2 : 1); slot++)
+            {
+                var go = new GameObject("Player" + slot);
+                go.transform.SetParent(root.transform, false);
+                // the second one starts next to the first
+                var cell = WorldToCell(StartPosition) + new Vector2Int(slot, 0);
+                go.transform.position = IsWalkable(cell) ? CellToWorld(cell) : StartPosition;
+                var player = go.AddComponent<PlayerController2D>();
+                player.Init(this, slot, slot == localSlot);
+                if (slot == localSlot) Player = go.transform;
+            }
         }
 
         void SpawnTeachers()
         {
-            var playerController = Player.GetComponent<PlayerController2D>();
-            foreach (var config in Level1Teachers.All)
+            var teachers = LevelMap.Current.CreateTeachers(GameFlow.Coop ? 2 : 1);
+            Teachers = teachers;
+            foreach (var config in teachers)
             {
                 var go = new GameObject("Teacher_" + config.name);
                 go.transform.SetParent(root.transform, false);
                 go.transform.position = CellToWorld(config.spawnCell);
-                var ai = go.AddComponent<TeacherAI>();
-                ai.Init(config, this, playerController);
+                go.AddComponent<TeacherAI>().Init(config, this);
             }
         }
 
         void SpawnStudents()
         {
-            for (int i = 0; i < Level1Students.All.Count; i++)
+            var students = LevelMap.Current.CreateStudents();
+            for (int i = 0; i < students.Count; i++)
             {
-                var spawn = Level1Students.All[i];
+                var spawn = students[i];
                 var go = new GameObject("Student_" + i);
                 go.transform.SetParent(root.transform, false);
                 go.transform.position = CellToWorld(spawn.Cell) + spawn.Offset;
-                go.AddComponent<StudentNPC>().Init(spawn, Level1Students.Look(i), this);
+                go.AddComponent<StudentNPC>().Init(spawn, SchoolStudents.Look(i), this);
                 if (spawn.Role == StudentRole.Chatting) go.AddComponent<StudentAsk>();
             }
         }
@@ -663,6 +703,7 @@ namespace HellSchool
             if (follow == null) follow = cam.gameObject.AddComponent<CameraFollow2D>();
             follow.baseSize = cameraSize;
             follow.Init(Player, WorldBounds);
+            if (Player == null) cam.transform.position = new Vector3(Width * 0.5f, Height * 0.5f, -10f);
         }
     }
 }

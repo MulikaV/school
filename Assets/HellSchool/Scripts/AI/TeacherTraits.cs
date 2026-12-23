@@ -26,5 +26,5 @@ namespace HellSchool
     }
 
     /// <summary>Kinds of tricks; habituation is counted per teacher and per kind.</summary>
-    public enum TrickKind { Ball, Coin, Phone, Water, Tray, ChattyStudent, FireAlarm, Soap, Puddle, Glue, Bucket, Duck, PrincipalVoice }
+    public enum TrickKind { Ball, Coin, Phone, Water, Tray, ChattyStudent, FireAlarm, Soap, Puddle, Glue, Bucket, Duck, PrincipalVoice, RcCar }
 }

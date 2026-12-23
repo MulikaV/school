@@ -57,6 +57,8 @@ namespace HellSchool
 
         // visuals
         MeshRenderer coneRenderer;
+        bool fallen;
+        bool shown = true;
         TextMesh bubbleText;
         Transform bubbleBack;
         Sprite bubbleSprite;
@@ -247,6 +249,7 @@ namespace HellSchool
 
             wasChasing = CurrentState == State.Chase;
             if (wasChasing) Suspicion = 0.5f;
+            chased = null;
             stuckOnChair = kind == TrickKind.Glue;
             CurrentState = State.Stunned;
             stunTimer = seconds * factor * shorter;
@@ -270,13 +273,15 @@ namespace HellSchool
         }
 
         // Lying or stuck: no movement, no turning, no chase. The glued one still sees ahead.
-        void UpdateStunned(float dt, Vector2 pos, Vector2 playerPos)
+        void UpdateStunned(float dt, Vector2 pos)
         {
             velocity = Vector2.zero;
-            if (CanSeePlayer(pos, playerPos) && !gm.SuspicionGrace)
-                Suspicion = Mathf.Min(MaxHeardSuspicion, Suspicion + dt / 1.5f);
-            else
-                Suspicion = Mathf.Max(0f, Suspicion - SuspicionDecay * dt);
+            foreach (var player in PlayerController2D.All)
+            {
+                bool sees = !gm.SuspicionGrace && CanSeePlayer(pos, player);
+                float value = suspicions[player.Slot];
+                suspicions[player.Slot] = sees ? Mathf.Min(MaxHeardSuspicion, value + dt / 1.5f) : Mathf.Max(0f, value - SuspicionDecay * dt);
+            }
 
             stunTimer -= dt;
             if (stunTimer <= 0f)
@@ -290,8 +295,9 @@ namespace HellSchool
             ApplyVisuals();
         }
 
-        void SetFallen(bool fallen)
+        void SetFallen(bool value)
         {
+            fallen = value;
             var sprite = transform.Find("Body");
             if (sprite != null) sprite.localRotation = Quaternion.Euler(0f, 0f, fallen ? 90f : 0f);
         }
@@ -334,8 +340,9 @@ namespace HellSchool
             ApplyVisuals();
         }
 
-        void SetShown(bool shown)
+        void SetShown(bool value)
         {
+            shown = value;
             var sprite = transform.Find("Body");
             if (sprite != null) sprite.GetComponent<SpriteRenderer>().enabled = shown;
             var shadow = transform.Find("Shadow");
@@ -499,8 +506,14 @@ namespace HellSchool
 
         // ---------------------------------------------------------------- speech bubble
 
-        /// <summary>A short remark above the head.</summary>
+        /// <summary>A short remark above the head, on both screens of a network game.</summary>
         public void Say(string text)
+        {
+            NetSession.SendTeacherLine(this, text);
+            ShowBubble(text);
+        }
+
+        public void ShowBubble(string text)
         {
             if (bubbleText == null || string.IsNullOrEmpty(text)) return;
             bubbleText.text = text;

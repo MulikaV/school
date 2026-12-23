@@ -21,6 +21,16 @@ namespace HellSchool
         SpriteRenderer water;
         float offAt;
 
+        public override byte NetState
+        {
+            get => IsOn ? (byte)1 : (byte)0;
+            set
+            {
+                if (value != 0) TurnOn(5f); // repeated by every message while it runs
+                else TurnOff();
+            }
+        }
+
         public bool IsOn => water != null && water.enabled;
 
         public override string ActionLabel => "Открыть кран";
@@ -58,6 +68,16 @@ namespace HellSchool
     {
         bool used;
 
+        public override byte NetState
+        {
+            get => used ? (byte)0 : (byte)1;
+            set
+            {
+                used = value == 0;
+                GetComponent<SpriteRenderer>().enabled = !used;
+            }
+        }
+
         public override string ActionLabel => "Уронить поднос";
         public override string HintId => "Tray";
         public override string HintText(string key) => key + " — уронить поднос: услышат в столовой";
@@ -81,7 +101,7 @@ namespace HellSchool
 
         public override void Interact(PlayerInteraction who)
         {
-            if (!Tricks.SpillPuddle(Cell)) who.Say(ItemUse.Refusal ?? "Здесь это не сработает");
+            if (!Tricks.SpillPuddle(Cell, who.Player)) who.Say(ItemUse.Refusal ?? "Здесь это не сработает");
         }
     }
 
@@ -105,6 +125,12 @@ namespace HellSchool
     public class LostAndFound : TrickInteractable
     {
         public bool Empty { get; set; }
+
+        public override byte NetState
+        {
+            get => Empty ? (byte)0 : (byte)1;
+            set => Empty = value == 0;
+        }
 
         public override string ActionLabel => "Порыться";
         public override string HintId => "LostAndFound";
@@ -156,7 +182,7 @@ namespace HellSchool
 
         public override void Interact(PlayerInteraction who)
         {
-            if (Tricks.GlueChair(chair)) who.Items.Consume(ItemKind.Glue);
+            if (Tricks.GlueChair(chair, who.Player)) who.Items.Consume(ItemKind.Glue);
             else who.Say(ItemUse.Refusal ?? "Здесь это не сработает");
         }
     }
@@ -175,6 +201,15 @@ namespace HellSchool
     public class StudentAsk : Interactable
     {
         StudentNPC student;
+
+        public override byte NetState
+        {
+            get => student != null && student.IsFree ? (byte)1 : (byte)0;
+            set
+            {
+                if (student != null) student.BusyOnHost = value == 0;
+            }
+        }
 
         void Awake() => student = GetComponent<StudentNPC>();
 

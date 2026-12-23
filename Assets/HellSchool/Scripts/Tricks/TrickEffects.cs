@@ -97,4 +97,47 @@ namespace HellSchool
             Destroy(gameObject);
         }
     }
+
+    /// <summary>Leo's radio-controlled car: drives in a straight line, calls back when it stops, stays a while.</summary>
+    public class RcCar : MonoBehaviour
+    {
+        const float Speed = 6f;
+        const float StaySeconds = 6f;
+
+        Vector2 from, to;
+        float age;
+        float driveSeconds;
+        Action arrived;
+
+        /// <param name="arrived">Null on the client: there it is only a picture.</param>
+        public static RcCar Spawn(Transform parent, Vector2 from, Vector2 to, Action arrived)
+        {
+            var go = new GameObject("RcCar");
+            go.transform.SetParent(parent, false);
+            go.transform.position = from;
+            Vector2 way = to - from;
+            go.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(way.y, way.x) * Mathf.Rad2Deg);
+            go.transform.localScale = Vector3.one * 0.7f;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = TrickSprites.Car;
+            sr.sortingOrder = SortingOrders.TapMarker + 1;
+            var car = go.AddComponent<RcCar>();
+            car.from = from;
+            car.to = to;
+            car.driveSeconds = Mathf.Max(0.1f, way.magnitude / Speed);
+            car.arrived = arrived;
+            return car;
+        }
+
+        void Update()
+        {
+            age += Time.deltaTime;
+            transform.position = Vector2.Lerp(from, to, age / driveSeconds);
+            if (age < driveSeconds) return;
+            var callback = arrived;
+            arrived = null;
+            callback?.Invoke();
+            if (age >= driveSeconds + StaySeconds) Destroy(gameObject);
+        }
+    }
 }

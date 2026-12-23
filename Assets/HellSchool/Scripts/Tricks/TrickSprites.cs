@@ -8,7 +8,7 @@ namespace HellSchool
         static readonly Color32 Clear = new Color32(0, 0, 0, 0);
         static readonly Color32 Edge = new Color32(42, 28, 40, 255);
         static readonly Sprite[] icons = new Sprite[7];
-        static Sprite puddle, tray, water, alarm;
+        static Sprite puddle, tray, water, alarm, car;
 
         static Color32 Rgb(byte r, byte g, byte b) => new Color32(r, g, b, 255);
 
@@ -112,6 +112,24 @@ namespace HellSchool
                         return d <= 1f && d > 0.45f ? Rgb(90, 180, 250) : Clear;
                     });
                 return water;
+            }
+        }
+
+        /// <summary>Leo's radio-controlled car, driving to the right.</summary>
+        public static Sprite Car
+        {
+            get
+            {
+                if (car == null)
+                    car = ProceduralSprites.Make(16, (x, y) =>
+                    {
+                        if ((x >= 2 && x <= 4 || x >= 11 && x <= 13) && (y == 3 || y == 12)) return Edge; // wheels
+                        if (!Inside(x, y, 1, 4, 14, 11)) return Clear;
+                        if (x == 1 || x == 14 || y == 4 || y == 11) return Edge;
+                        if (Inside(x, y, 8, 6, 10, 9)) return Rgb(150, 215, 245);
+                        return y == 7 || y == 8 ? Rgb(255, 255, 255) : Rgb(226, 50, 46);
+                    });
+                return car;
             }
         }
 

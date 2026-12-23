@@ -4,8 +4,8 @@ using UnityEngine;
 namespace HellSchool
 {
     /// <summary>
-    /// Minimal IMGUI HUD: level name, timer, controls hint, "Checkpoint" toast,
-    /// pause menu (Esc) and the win screen; action and crouch buttons, two item slots,
+    /// Minimal IMGUI HUD: level name, goal, timer, controls hint, "Checkpoint" toast, messages of the level,
+    /// the partner (where, caught, being freed), pause menu (Esc) and the win screen; action and crouch buttons, two item slots,
     /// hints above the player and the peek vignette inside a hiding spot. Scales with screen size for phones.
     /// </summary>
     public class Hud2D : MonoBehaviour
@@ -67,9 +67,9 @@ namespace HellSchool
             hintStyle.normal.textColor = new Color(1f, 1f, 1f, 0.85f);
             bigStyle = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             bigStyle.normal.textColor = Color.white;
-            toastStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            toastStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             toastStyle.normal.textColor = new Color(1f, 0.9f, 0.3f);
-            caughtStyle = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            caughtStyle = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             caughtStyle.normal.textColor = new Color(1f, 0.35f, 0.3f);
             buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 22 };
             roundStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true };
@@ -95,13 +95,16 @@ namespace HellSchool
             float w = Screen.width / scale;
             float h = Screen.height / scale;
 
-            PlayerInteraction interaction = level != null && level.Player != null
-                ? level.Player.GetComponent<PlayerInteraction>() : null;
+            var player = PlayerController2D.Local;
+            PlayerInteraction interaction = player != null ? player.Interaction : null;
             if (interaction != null && interaction.Hiding != null && interaction.Hiding.Spot != null) DrawVignette(w, h);
 
             GUI.Label(new Rect(12, 8, w - 24, 30), LevelMap.Name, titleStyle);
             GUI.Label(new Rect(12, 36, 200, 24), FormatTime(gm.Elapsed), hintStyle);
             GUI.Label(new Rect(12, 60, 260, 24), "Поймали: " + gm.CatchCount, hintStyle);
+            var objective = LevelMap.Current.Objective;
+            string goal = objective == null ? LevelMap.Current.Goal : gm.ObjectiveDone ? objective.Done : objective.Todo;
+            GUI.Label(new Rect(12, 156, w * 0.6f, 24), "Цель: " + goal, hintStyle);
             GUI.Label(new Rect(12, 108, w - 24, 24), "WASD / тап — идти, Shift — бег, C — пригнуться, E — действие", hintStyle);
             var tricks = TrickSystem.Instance;
             if (tricks != null)
@@ -113,11 +116,11 @@ namespace HellSchool
 
             // On-screen pause button for phones (no Esc key there).
             var pauseRect = new Rect(w - 72, 8, 60, 50);
-            if (!gm.Won && !gm.Paused)
+            if (!gm.Won && !gm.MenuOpen)
             {
                 Block(pauseRect);
-                if (GUI.Button(pauseRect, "II", buttonStyle)) gm.SetPaused(true);
-                if (interaction != null) DrawControls(w, h, interaction);
+                if (GUI.Button(pauseRect, "II", buttonStyle)) gm.SetMenuOpen(true);
+                if (interaction != null && !player.IsDetained) DrawControls(w, h, interaction);
             }
 
             if (Time.unscaledTime < toastUntil && !gm.Won)
@@ -126,11 +129,64 @@ namespace HellSchool
             if (Time.unscaledTime < gm.LastComboAt + ToastSeconds && !gm.Won)
                 GUI.Label(new Rect(0, h * 0.24f, w, 44), "Комбо!", toastStyle);
 
-            if (gm.Frozen && !gm.Won)
-                GUI.Label(new Rect(0, h * 0.3f, w, 50), gm.CaughtMessage, caughtStyle);
+            if (!gm.Won && player != null) DrawPartner(w, h, player);
+            if (!gm.Won && gm.Banner != null)
+                GUI.Label(new Rect(20, h * 0.3f, w - 40, 80), gm.Banner, gm.Frozen ? caughtStyle : toastStyle);
 
             if (gm.Won) DrawWin(w, h);
-            else if (gm.Paused) DrawPause(w, h);
+            else if (gm.MenuOpen) DrawPause(w, h);
+        }
+
+        // ---------------------------------------------------------------- two players
+
+        void DrawPartner(float w, float h, PlayerController2D player)
+        {
+            if (player.IsDetained)
+                GUI.Label(new Rect(20, h * 0.45f, w - 40, 80), "Тебя поймали. Напарник может выручить, иначе выйдешь сам через " +
+                    SecondsLeft(player) + " с", caughtStyle);
+            if (player.Interaction != null) DrawProgress(w, h, player.Interaction.RescueProgress, "Выручаешь…");
+            DrawProgress(w, h, gm.ExitProgress, "Дверь открывается…");
+
+            foreach (var partner in PlayerController2D.All)
+            {
+                if (partner == player) continue;
+                string line = GameManager2D.HeroName(partner.Hero) + ": " +
+                    (partner.IsDetained ? "сидит в классе, " + SecondsLeft(partner) + " с" : RoomName(partner.Position));
+                GUI.Label(new Rect(12, 180, 360, 24), line, hintStyle);
+                DrawArrow(w, h, partner);
+            }
+        }
+
+        void DrawProgress(float w, float h, float progress, string text)
+        {
+            if (progress <= 0f) return;
+            var bar = new Rect(w * 0.5f - 90, h * 0.62f, 180, 14);
+            GUI.Label(new Rect(bar.x, bar.y - 26, bar.width, 24), text, roundStyle);
+            GUI.DrawTexture(bar, Texture2D.blackTexture);
+            GUI.DrawTexture(new Rect(bar.x + 2, bar.y + 2, (bar.width - 4) * Mathf.Clamp01(progress), bar.height - 4), Texture2D.whiteTexture);
+        }
+
+        int SecondsLeft(PlayerController2D player) => Mathf.Max(0, Mathf.CeilToInt(player.DetainedUntil - gm.Elapsed));
+
+        // When the partner is off the screen, their name stands at the edge on their side.
+        void DrawArrow(float w, float h, PlayerController2D partner)
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+            Vector3 s = cam.WorldToScreenPoint(partner.Position);
+            var p = new Vector2(s.x / scale, (Screen.height - s.y) / scale);
+            if (p.x >= 0f && p.x <= w && p.y >= 0f && p.y <= h) return;
+            const float margin = 34f;
+            var centre = new Vector2(w * 0.5f, h * 0.5f);
+            Vector2 d = p - centre;
+            float fit = Mathf.Min((w * 0.5f - margin) / Mathf.Max(0.01f, Mathf.Abs(d.x)), (h * 0.5f - margin) / Mathf.Max(0.01f, Mathf.Abs(d.y)));
+            Vector2 at = centre + d * fit;
+            var rect = new Rect(at.x - 26, at.y - 26, 52, 52);
+            var old = GUI.color;
+            GUI.color = partner.IsDetained ? new Color(0.85f, 0.2f, 0.2f, 0.75f) : new Color(0.2f, 0.55f, 0.35f, 0.75f);
+            GUI.DrawTexture(rect, circleTexture);
+            GUI.color = old;
+            GUI.Label(rect, GameManager2D.HeroName(partner.Hero), roundStyle);
         }
 
         // ---------------------------------------------------------------- stage 3 controls
@@ -201,7 +257,7 @@ namespace HellSchool
 
         void DrawControls(float w, float h, PlayerInteraction interaction)
         {
-            var player = level.Player.GetComponent<PlayerController2D>();
+            var player = interaction.Player;
             var items = interaction.Items;
             var actionRect = new Rect(w - ActionSize - 16, h - ActionSize - 16, ActionSize, ActionSize);
             var crouchRect = new Rect(actionRect.x - CrouchSize - 10, h - CrouchSize - 16, CrouchSize, CrouchSize);
@@ -232,13 +288,21 @@ namespace HellSchool
                 }
             }
 
-            // hero trick (Zoe's principal voice), off on level 1
+            // hero trick: from level 3 on
             var tricks = TrickSystem.Instance;
-            if (LevelConfig.heroTricksEnabled && tricks != null)
+            if (LevelMap.Current.HeroTricks && tricks != null)
             {
-                var voiceRect = new Rect(actionRect.x, actionRect.y - CrouchSize - 10, CrouchSize, CrouchSize);
-                string voice = tricks.VoiceCooldown > 0f ? Mathf.CeilToInt(tricks.VoiceCooldown) + " с" : "Голос\n[V]";
-                if (RoundButton(voiceRect, voice, new Color(0.55f, 0.25f, 0.6f, 0.9f))) tricks.UsePrincipalVoice();
+                float cooldown = tricks.AbilityCooldown(player.Slot);
+                string trick = player.Hero == Hero.Zoe ? "Голос" : "Машинка";
+                var trickRect = new Rect(actionRect.x, actionRect.y - CrouchSize - 10, CrouchSize, CrouchSize);
+                string trickText = cooldown > 0f ? Mathf.CeilToInt(cooldown) + " с" : trick + "\n[V]";
+                if (RoundButton(trickRect, trickText, new Color(0.55f, 0.25f, 0.6f, 0.9f))) tricks.UseLocalAbility();
+            }
+
+            if (GameFlow.Coop && tricks != null)
+            {
+                var whistleRect = new Rect(crouchRect.x, crouchRect.y - CrouchSize - 10, CrouchSize, CrouchSize);
+                if (RoundButton(whistleRect, "Свист\n[T]", new Color(0.2f, 0.45f, 0.65f, 0.9f))) tricks.WhistleLocal();
             }
 
             string message = interaction.Message;
@@ -251,10 +315,11 @@ namespace HellSchool
             }
         }
 
-        string CurrentRoomName()
+        string CurrentRoomName() => level == null || level.Player == null ? null : RoomName(level.Player.position);
+
+        string RoomName(Vector2 position)
         {
-            if (level == null || level.Player == null) return null;
-            var cell = level.WorldToCell(level.Player.position);
+            var cell = level.WorldToCell(position);
             foreach (var room in LevelMap.Rooms)
                 if (room.Area.Contains(cell)) return room.Text;
             return "Коридор";
@@ -262,21 +327,52 @@ namespace HellSchool
 
         void DrawPause(float w, float h)
         {
-            GUI.Box(new Rect(w * 0.5f - 160, h * 0.5f - 130, 320, 260), GUIContent.none);
-            GUI.Label(new Rect(w * 0.5f - 160, h * 0.5f - 120, 320, 60), "Пауза", bigStyle);
-            if (GUI.Button(new Rect(w * 0.5f - 110, h * 0.5f - 40, 220, 50), "Продолжить", buttonStyle))
-                gm.SetPaused(false);
-            if (GUI.Button(new Rect(w * 0.5f - 110, h * 0.5f + 25, 220, 50), "Заново", buttonStyle))
-                gm.Restart();
+            GUI.Box(new Rect(w * 0.5f - 200, h * 0.5f - 160, 400, 320), GUIContent.none);
+            GUI.Label(new Rect(w * 0.5f - 200, h * 0.5f - 150, 400, 60), NetSession.Active ? "Меню" : "Пауза", bigStyle);
+            string note = NetSession.Active ? "Игра идёт дальше: напарник не ждёт"
+                : NetSession.Code != null ? "Код для напарника: " + NetSession.Code : "";
+            GUI.Label(new Rect(w * 0.5f - 200, h * 0.5f - 95, 400, 30), note, roundStyle);
+            float y = h * 0.5f - 60;
+            if (GUI.Button(new Rect(w * 0.5f - 110, y, 220, 46), "Продолжить", buttonStyle)) gm.SetMenuOpen(false);
+            y += 56;
+            if (!NetSession.IsClient)
+            {
+                if (GUI.Button(new Rect(w * 0.5f - 110, y, 220, 46), "Заново", buttonStyle)) GameFlow.Restart();
+                y += 56;
+            }
+            MenuButton(new Rect(w * 0.5f - 110, y, 220, 46));
+        }
+
+        // The host takes the partner along to the menu, the client leaves the game.
+        void MenuButton(Rect rect)
+        {
+            if (!GUI.Button(rect, NetSession.IsClient ? "Выйти из игры" : "В меню", buttonStyle)) return;
+            if (NetSession.IsClient) NetSession.Stop();
+            GameFlow.ToMenu();
         }
 
         void DrawWin(float w, float h)
         {
-            GUI.Box(new Rect(w * 0.5f - 200, h * 0.5f - 140, 400, 280), GUIContent.none);
-            GUI.Label(new Rect(w * 0.5f - 200, h * 0.5f - 130, 400, 60), "Ты сбежал!", bigStyle);
-            GUI.Label(new Rect(w * 0.5f - 200, h * 0.5f - 60, 400, 40), "Время: " + FormatTime(gm.Elapsed), toastStyle);
-            if (GUI.Button(new Rect(w * 0.5f - 110, h * 0.5f + 20, 220, 50), "Заново", buttonStyle))
-                gm.Restart();
+            GUI.Box(new Rect(w * 0.5f - 200, h * 0.5f - 160, 400, 330), GUIContent.none);
+            GUI.Label(new Rect(w * 0.5f - 200, h * 0.5f - 150, 400, 60), GameFlow.Coop ? "Вы сбежали!" : "Ты сбежал!", bigStyle);
+            GUI.Label(new Rect(w * 0.5f - 200, h * 0.5f - 90, 400, 40), "Время: " + FormatTime(gm.Elapsed) + "   Поймали: " + gm.CatchCount, toastStyle);
+            float y = h * 0.5f - 35;
+            if (NetSession.IsClient)
+            {
+                GUI.Label(new Rect(w * 0.5f - 200, y, 400, 46), "Дальше выбирает хост", roundStyle);
+                y += 56;
+            }
+            else
+            {
+                if (GameFlow.HasNextLevel)
+                {
+                    if (GUI.Button(new Rect(w * 0.5f - 130, y, 260, 46), "Следующий уровень", buttonStyle)) GameFlow.StartLevel(GameFlow.LevelIndex + 1);
+                    y += 56;
+                }
+                if (GUI.Button(new Rect(w * 0.5f - 130, y, 260, 46), "Заново", buttonStyle)) GameFlow.Restart();
+                y += 56;
+            }
+            MenuButton(new Rect(w * 0.5f - 130, y, 260, 46));
         }
 
         static string FormatTime(float seconds)
