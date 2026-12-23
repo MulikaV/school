@@ -26,18 +26,14 @@ namespace HellSchool
         static readonly Color DimColor = new Color(0.62f, 0.66f, 0.85f, 0.75f);
         static readonly Vector2Int[] Sides = { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
 
-        /// <summary>The hiding state of the current player (null outside a level).</summary>
-        public static PlayerHiding Current { get; private set; }
-
         /// <summary>Locker or stall the player is inside, or null.</summary>
         public HideSpot Spot { get; private set; }
         public bool WearingBox { get; private set; }
         /// <summary>The box is worn and actually moving.</summary>
-        public bool BoxMoving => WearingBox && body.linearVelocity.magnitude > BoxMoveSpeed;
+        public bool BoxMoving => WearingBox && player.Velocity.magnitude > BoxMoveSpeed;
 
         PlayerController2D player;
         LevelBuilder2D level;
-        Rigidbody2D body;
         BoxPickup box;
         SpriteRenderer bodyRenderer;
         GameObject shadow;
@@ -45,18 +41,10 @@ namespace HellSchool
         SpriteRenderer iconRenderer;
         GameManager2D gm;
 
-        void OnEnable() => Current = this;
-
-        void OnDisable()
-        {
-            if (Current == this) Current = null;
-        }
-
         public void Init(PlayerController2D controller, LevelBuilder2D builder)
         {
             player = controller;
             level = builder;
-            body = GetComponent<Rigidbody2D>();
             bodyRenderer = transform.Find("Body").GetComponent<SpriteRenderer>();
             var shadowTransform = transform.Find("Shadow");
             shadow = shadowTransform != null ? shadowTransform.gameObject : null;
@@ -67,12 +55,6 @@ namespace HellSchool
             iconRenderer.sortingOrder = SortingOrders.Marker;
 
             gm = GameManager2D.Instance;
-            if (gm != null) gm.PlayerCaught += ResetForCatch;
-        }
-
-        void OnDestroy()
-        {
-            if (gm != null) gm.PlayerCaught -= ResetForCatch;
         }
 
         SpriteRenderer NewChild(string childName, Vector3 offset, Sprite sprite)
@@ -90,13 +72,13 @@ namespace HellSchool
 
         public void Enter(HideSpot spot)
         {
-            if (Spot != null || WearingBox || spot == null || !spot.IsFull) return;
+            if (Spot != null || WearingBox || spot == null || !spot.IsFull || spot.IsOccupied) return;
 
             // Who watches the player go in? Ask before the player disappears.
             var witnesses = new System.Collections.Generic.List<TeacherAI>();
-            if (gm != null && !gm.SuspicionGrace)
+            if (gm != null && !gm.SuspicionGrace && !NetSession.IsClient)
                 foreach (var t in TeacherAI.All)
-                    if (t.SeesPlayerNow()) witnesses.Add(t);
+                    if (t.SeesPlayerNow(player)) witnesses.Add(t);
 
             Spot = spot;
             player.IsHidden = true;
@@ -113,9 +95,22 @@ namespace HellSchool
             player.IsHidden = false;
         }
 
+        /// <summary>The partner's device says where they hide; on the host teachers may have seen it.</summary>
+        public void SetRemoteSpot(HideSpot spot)
+        {
+            if (spot == Spot) return;
+            if (Spot != null) Exit();
+            // both went for the same locker: the host was first
+            if (spot != null && NetSession.IsClient && spot.Occupant != null) spot.Occupant.Hiding.Exit();
+            if (spot != null) Enter(spot);
+        }
+
+        /// <summary>Who wears the box is decided by the host; the box itself is shown and hidden by its own state.</summary>
+        public void SetBoxFromHost(bool worn) => WearingBox = worn;
+
         public void WearBox(BoxPickup pickup)
         {
-            if (Spot != null || WearingBox || pickup == null) return;
+            if (Spot != null || WearingBox || pickup == null || !pickup.isActiveAndEnabled) return;
             box = pickup;
             WearingBox = true;
             box.gameObject.SetActive(false);
@@ -129,6 +124,7 @@ namespace HellSchool
             if (box == null) return;
             box.transform.position = player.Position;
             box.gameObject.SetActive(true);
+            box = null; // the partner may wear it next
         }
 
         /// <summary>After a catch: out of any spot, box back to its own place.</summary>
@@ -136,7 +132,7 @@ namespace HellSchool
         {
             Exit();
             WearingBox = false;
-            if (box != null)
+            if (box != null && !NetSession.IsClient)
             {
                 box.Respawn();
                 box = null;
@@ -187,7 +183,7 @@ namespace HellSchool
         {
             get
             {
-                if (level == null) return null;
+                if (level == null || player.IsDetained) return null;
                 if (Spot != null) return Spot.Kind;
                 if (WearingBox) return HideKind.CardboardBox;
                 if (AtDesk) return HideKind.UnderDesk;
@@ -203,10 +199,10 @@ namespace HellSchool
         public bool CanBeSeenBy(TeacherAI teacher, float distance, Vector2 teacherPos)
         {
             if (level == null) return true;
-            if (Spot != null) return false;
+            if (Spot != null || player.IsDetained) return false;
             bool chasing = teacher.CurrentState == TeacherAI.State.Chase;
             if (WearingBox) return chasing;
-            if (InCrowd && !chasing && teacher.Suspicion <= 0.001f) return false;
+            if (InCrowd && !chasing && teacher.SuspicionOf(player) <= 0.001f) return false;
             if (distance <= PartialCoverRange) return true;
             return !(AtDesk || AtRack || BehindPlant(teacherPos));
         }

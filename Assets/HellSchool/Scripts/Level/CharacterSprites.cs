@@ -55,6 +55,18 @@ namespace HellSchool
             accent = new Color32(52, 62, 84, 255),
             bodyScale = 0.85f,
         };
+
+        public static CharacterLook Zoe => new CharacterLook
+        {
+            skin = new Color32(236, 184, 140, 255),
+            hair = new Color32(58, 36, 52, 255),
+            hairStyle = HairStyle.Ponytail,
+            shirt = new Color32(250, 190, 40, 255),
+            trousers = new Color32(70, 60, 110, 255),
+            accessory = Accessory.Backpack,
+            accent = new Color32(30, 130, 130, 255),
+            bodyScale = 0.85f,
+        };
     }
 
     /// <summary>

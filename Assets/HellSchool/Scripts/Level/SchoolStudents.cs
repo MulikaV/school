@@ -12,9 +12,13 @@ namespace HellSchool
         public readonly Vector2 Facing;
         /// <summary>Area a wanderer strolls in.</summary>
         public readonly RectInt Area;
+        /// <summary>Way of a <see cref="StudentRole.Group"/>: walked there at one bell and back at the next.</summary>
+        public readonly Vector2Int[] Route;
 
-        public StudentSpawn(StudentRole role, Vector2Int cell, Vector2 offset, Vector2 facing, RectInt area = default)
+        public StudentSpawn(StudentRole role, Vector2Int cell, Vector2 offset, Vector2 facing, RectInt area = default,
+            Vector2Int[] route = null)
         {
+            Route = route;
             Role = role;
             Cell = cell;
             Offset = offset;
@@ -24,12 +28,12 @@ namespace HellSchool
     }
 
     /// <summary>
-    /// Students of level 1: who is where. Cells use the same coordinates as <see cref="LevelMap.At"/>.
+    /// Students that are always there: who is where. Levels add groups of their own. Cells use the same coordinates as <see cref="LevelMap.At"/>.
     /// Looks are random but the same on every start.
     /// </summary>
-    public static class Level1Students
+    public static class SchoolStudents
     {
-        public static readonly IReadOnlyList<StudentSpawn> All = new[]
+        public static readonly IReadOnlyList<StudentSpawn> Everyday = new[]
         {
             // 108: at desks, facing the board
             Seat(5, 39, Vector2.up), Seat(11, 39, Vector2.up), Seat(8, 36, Vector2.up), Seat(14, 36, Vector2.up),
@@ -67,6 +71,13 @@ namespace HellSchool
 
         static StudentSpawn Wander(int x, int y, RectInt area) =>
             new StudentSpawn(StudentRole.Wandering, new Vector2Int(x, y), Vector2.zero, Vector2.down, area);
+
+        /// <summary>Four friends who walk a route together: big enough a crowd to hide in.</summary>
+        public static IEnumerable<StudentSpawn> Group(params Vector2Int[] route)
+        {
+            foreach (var offset in new[] { new Vector2(-0.5f, 0.4f), new Vector2(0.5f, 0.4f), new Vector2(-0.5f, -0.4f), new Vector2(0.5f, -0.4f) })
+                yield return new StudentSpawn(StudentRole.Group, route[0], offset, -offset, default, route);
+        }
 
         // ---------------------------------------------------------------- looks
 

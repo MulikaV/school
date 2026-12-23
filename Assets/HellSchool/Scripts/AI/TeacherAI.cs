@@ -32,8 +32,24 @@ namespace HellSchool
         const float MarkerHeight = 1.3f;
 
         public State CurrentState { get; private set; }
-        /// <summary>0..1; &gt;0 shows "?", 1 starts a chase.</summary>
-        public float Suspicion { get; private set; }
+        /// <summary>
+        /// 0..1; &gt;0 shows "?", 1 starts a chase. Every player has their own, this is the highest one.
+        /// Setting a lower value calms the teacher about everybody, a higher one adds to the main suspect.
+        /// </summary>
+        public float Suspicion
+        {
+            get => suspicions[MainSuspect];
+            private set
+            {
+                int main = MainSuspect;
+                if (value > suspicions[main]) suspicions[main] = value;
+                else
+                    for (int i = 0; i < suspicions.Length; i++) suspicions[i] = Mathf.Min(suspicions[i], value);
+            }
+        }
+        int MainSuspect => suspicions[1] > suspicions[0] ? 1 : 0;
+        public float SuspicionOf(PlayerController2D player) => suspicions[player.Slot];
+        readonly float[] suspicions = new float[2];
         public string TeacherName => config != null ? config.name : name;
         public TeacherConfig Config => config;
         public Vector2 Position => body.position;
@@ -44,7 +60,8 @@ namespace HellSchool
 
         TeacherConfig config;
         LevelBuilder2D level;
-        PlayerController2D player;
+        /// <summary>The player being chased.</summary>
+        PlayerController2D chased;
         GameManager2D gm;
         GameObject wallObject;
         GameObject furnitureObject;
@@ -127,23 +144,23 @@ namespace HellSchool
 
         void OnDestroy()
         {
-            if (gm != null) gm.TeachersReset -= ResetToSpawn;
+            if (gm != null) gm.LevelReset -= ResetToSpawn;
             if (coneMesh != null) Destroy(coneMesh);
             if (coneMaterial != null) Destroy(coneMaterial);
             if (bubbleSprite != null) Destroy(bubbleSprite);
         }
 
-        public void Init(TeacherConfig cfg, LevelBuilder2D builder, PlayerController2D playerController)
+        public void Init(TeacherConfig cfg, LevelBuilder2D builder)
         {
             config = cfg;
             level = builder;
-            player = playerController;
             wallObject = builder.WallMap.gameObject;
             furnitureObject = builder.FurnitureMap != null ? builder.FurnitureMap.gameObject : null;
             gm = GameManager2D.Instance;
-            if (gm != null) gm.TeachersReset += ResetToSpawn;
+            if (gm != null) gm.LevelReset += ResetToSpawn;
             BuildVisuals();
             ResetToSpawn();
+            if (NetSession.IsClient) body.simulated = false; // moved by the host's messages
         }
 
         /// <summary>Back to the spawn cell, calm, route restarted. Also used after a catch.</summary>
@@ -158,6 +175,7 @@ namespace HellSchool
             ResetTrickState();
             ClearPath();
             Suspicion = 0f;
+            chased = null;
             lostTimer = 0f;
             looking = false;
             waitTimer = config.mode == TeacherMode.Patrol ? config.waitSeconds : 0f;
@@ -189,11 +207,17 @@ namespace HellSchool
 
         void Update()
         {
-            if (config == null || level == null || player == null) return;
+            if (config == null || level == null) return;
             if (gm == null) gm = GameManager2D.Instance;
             if (gm == null) return;
 
-            if (gm.InputBlocked)
+            if (NetSession.IsClient)
+            {
+                UpdatePuppet();
+                return;
+            }
+
+            if (gm.WorldStopped)
             {
                 velocity = Vector2.zero;
                 ApplyVisuals();
@@ -202,52 +226,49 @@ namespace HellSchool
 
             float dt = Time.deltaTime;
             Vector2 pos = body.position;
-            Vector2 playerPos = player.Position;
 
             // Out of the game for a moment: gone to dry off, slipped or stuck.
             if (CurrentState == State.Gone) { UpdateGone(dt); return; }
-            if (CurrentState == State.Stunned) { UpdateStunned(dt, pos, playerPos); return; }
+            if (CurrentState == State.Stunned) { UpdateStunned(dt, pos); return; }
 
-            bool canSee = CanSeePlayer(pos, playerPos);
-            bool growing = canSee && !gm.SuspicionGrace && CurrentState != State.Chase;
+            // The chased one may be gone: caught by a colleague or left the network game.
+            if (CurrentState == State.Chase && (chased == null || chased.IsDetained)) StopChase();
 
-            if (growing)
-            {
-                float t = Mathf.Clamp01(Vector2.Distance(pos, playerPos) / Mathf.Max(0.1f, config.visionRange));
-                float secondsToFull = Mathf.Lerp(1f, 2f, t);
-                Suspicion = Mathf.Min(1f, Suspicion + dt / secondsToFull);
-            }
-            else if (CurrentState != State.Chase)
-            {
-                float decay = PlayerVisibility.IsHiding ? SuspicionDecay * HidingDecayFactor : SuspicionDecay;
-                Suspicion = Mathf.Max(0f, Suspicion - decay * dt);
-            }
-
+            var noticed = UpdateSuspicions(dt, pos);
+            bool canSee = false;
             if (CurrentState == State.Chase)
             {
-                Suspicion = 1f;
-                if (canSee) { lastSeen = playerPos; lostTimer = 0f; }
+                canSee = CanSeePlayer(pos, chased);
+                if (!canSee && noticed != null && SuspicionOf(noticed) >= 1f)
+                {
+                    // lost one, but the other one is right here
+                    chased = noticed;
+                    canSee = true;
+                }
+                suspicions[chased.Slot] = 1f;
+                if (canSee) { lastSeen = chased.Position; lostTimer = 0f; }
                 else lostTimer += dt;
             }
-            else if (Suspicion >= 1f)
+            else if (noticed != null && SuspicionOf(noticed) >= 1f)
             {
                 // the guard does not start a chase he is not allowed to finish
-                if (OutOfLeash(playerPos)) Suspicion = 0.9f;
-                else EnterChase(playerPos);
+                if (OutOfLeash(noticed.Position)) Suspicion = 0.9f;
+                else EnterChase(noticed);
             }
 
-            WatchBox(playerPos);
+            WatchBox();
+            bool growing = noticed != null && CurrentState != State.Chase;
             if (!growing) UpdateHabits(dt, pos);
 
             velocity = Vector2.zero;
             if (CurrentState == State.Chase)
             {
-                if (!UpdateChase(dt, pos, playerPos, canSee)) return; // caught: everything was reset
+                if (!UpdateChase(dt, pos, canSee)) return; // caught: everything was reset
             }
             else if (growing)
             {
                 // Something suspicious in view: stop and stare at it.
-                Vector2 to = playerPos - pos;
+                Vector2 to = noticed.Position - pos;
                 if (to.sqrMagnitude > 0.0001f) desiredAngle = AngleOf(to);
             }
             else if (glanceTimer > 0f)
@@ -280,6 +301,46 @@ namespace HellSchool
         {
             if (velocity.sqrMagnitude > 0.0001f)
                 body.MovePosition(body.position + velocity * Time.fixedDeltaTime);
+        }
+
+        /// <summary>
+        /// Raises or lowers the suspicion about every player; returns the visible one that looks worst
+        /// (the chased player is handled by the chase itself), or null.
+        /// </summary>
+        PlayerController2D UpdateSuspicions(float dt, Vector2 pos)
+        {
+            PlayerController2D worst = null;
+            foreach (var player in PlayerController2D.All)
+            {
+                if (CurrentState == State.Chase && player == chased) continue;
+                float value = suspicions[player.Slot];
+                if (!gm.SuspicionGrace && gm.Elapsed >= player.SafeUntil && CanSeePlayer(pos, player))
+                {
+                    float t = Mathf.Clamp01(Vector2.Distance(pos, player.Position) / Mathf.Max(0.1f, config.visionRange));
+                    suspicions[player.Slot] = Mathf.Min(1f, value + dt / Mathf.Lerp(1f, 2f, t));
+                    if (worst == null || SuspicionOf(player) > SuspicionOf(worst)) worst = player;
+                }
+                else
+                {
+                    float decay = PlayerVisibility.IsHiding(player) ? SuspicionDecay * HidingDecayFactor : SuspicionDecay;
+                    suspicions[player.Slot] = Mathf.Max(0f, value - decay * dt);
+                }
+            }
+            for (int slot = PlayerController2D.All.Count; slot < suspicions.Length; slot++) suspicions[slot] = 0f; // left the game
+            return worst;
+        }
+
+        void StopChase()
+        {
+            chased = null;
+            BeginReturn();
+        }
+
+        /// <summary>This player was caught by somebody: no reason to look for them any more.</summary>
+        public void Forget(PlayerController2D player)
+        {
+            suspicions[player.Slot] = 0f;
+            if (CurrentState == State.Chase && chased == player) StopChase();
         }
 
         // ---------------------------------------------------------------- states
@@ -429,10 +490,11 @@ namespace HellSchool
             openTimer -= dt;
             if (openTimer > 0f) return;
 
-            if (inspected.IsOccupied)
+            var hidden = inspected.Occupant;
+            if (hidden != null)
             {
-                if (gm.CanCatch) gm.Caught(TeacherName); // resets every teacher
-                return;
+                gm.Caught(TeacherName, hidden);
+                if (CurrentState != State.Inspect) return; // everybody was caught: every teacher is back in place
             }
             inspected = null;
             BeginReturn();
@@ -468,7 +530,8 @@ namespace HellSchool
             var knocked = near[Random.Range(0, near.Count)];
             foreach (var spot in near)
                 if (spot.IsOccupied) knocked = spot;
-            ShowKnock(knocked.Position);
+            NetSession.SendKnock(knocked.Position);
+            ShowKnock(transform.parent, knocked.Position);
             if (knocked.IsOccupied) InspectSpot(knocked, false);
         }
 
@@ -480,10 +543,10 @@ namespace HellSchool
             return dist <= 0f || WallDistance(from, to.normalized, dist) >= dist - 0.01f;
         }
 
-        void ShowKnock(Vector2 position)
+        public static void ShowKnock(Transform parent, Vector2 position)
         {
             var go = new GameObject("Knock");
-            go.transform.SetParent(transform.parent, false);
+            go.transform.SetParent(parent, false);
             go.transform.position = position + Vector2.up * 0.6f;
             var text = go.AddComponent<TextMesh>();
             Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -501,13 +564,16 @@ namespace HellSchool
         }
 
         // A box that walks inside the cone is worth a look.
-        void WatchBox(Vector2 playerPos)
+        void WatchBox()
         {
-            var hiding = PlayerHiding.Current;
-            if (hiding == null || !hiding.BoxMoving || gm.SuspicionGrace || Time.time < boxAlertAt) return;
-            if (CurrentState == State.Chase || !IsInViewCone(playerPos)) return;
-            boxAlertAt = Time.time + BoxAlertInterval;
-            Investigate(level.WorldToCell(playerPos));
+            if (gm.SuspicionGrace || Time.time < boxAlertAt || CurrentState == State.Chase) return;
+            foreach (var player in PlayerController2D.All)
+            {
+                if (!player.Hiding.BoxMoving || !IsInViewCone(player.Position)) continue;
+                boxAlertAt = Time.time + BoxAlertInterval;
+                Investigate(level.WorldToCell(player.Position));
+                return;
+            }
         }
 
         void BeginReturn()
@@ -540,14 +606,15 @@ namespace HellSchool
             }
         }
 
-        void EnterChase(Vector2 playerPos)
+        void EnterChase(PlayerController2D player)
         {
             LeaveChair();
             glanceTimer = 0f;
-            Radio(playerPos);
+            Radio(player.Position);
             CurrentState = State.Chase;
-            Suspicion = 1f;
-            lastSeen = playerPos;
+            chased = player;
+            suspicions[player.Slot] = 1f;
+            lastSeen = player.Position;
             lostTimer = 0f;
             repathTimer = 0f;
             looking = false;
@@ -556,11 +623,12 @@ namespace HellSchool
         }
 
         /// <summary>Returns false when the player was caught and the teacher was reset.</summary>
-        bool UpdateChase(float dt, Vector2 pos, Vector2 playerPos, bool canSee)
+        bool UpdateChase(float dt, Vector2 pos, bool canSee)
         {
-            if (!player.IsHidden && Vector2.Distance(pos, playerPos) < CatchDistance && gm.CanCatch)
+            Vector2 playerPos = chased.Position;
+            if (!chased.IsHidden && Vector2.Distance(pos, playerPos) < CatchDistance && gm.CanCatch)
             {
-                gm.Caught(TeacherName);
+                gm.Caught(TeacherName, chased);
                 return false;
             }
 
@@ -606,9 +674,9 @@ namespace HellSchool
 
         void OnNoise(Vector2 position, float radius)
         {
-            if (config == null || level == null || body == null) return;
+            if (config == null || level == null || body == null || NetSession.IsClient) return;
             if (!CanBeDistracted) return;
-            if (gm != null && (gm.InputBlocked || gm.SuspicionGrace)) return;
+            if (gm != null && (gm.WorldStopped || gm.SuspicionGrace)) return;
             if (Vector2.Distance(body.position, position) > radius) return;
 
             var cell = level.NearestWalkable(level.WorldToCell(position));
@@ -622,13 +690,13 @@ namespace HellSchool
         // ---------------------------------------------------------------- vision
 
         /// <summary>True if this teacher sees the player right now (cone, walls and hiding rules).</summary>
-        public bool SeesPlayerNow() => CanSeePlayer(body.position, player.Position);
+        public bool SeesPlayerNow(PlayerController2D player) => CanSeePlayer(body.position, player);
 
         /// <summary>Geometry only: the point is inside the cone and no wall is in the way.</summary>
         public bool IsInViewCone(Vector2 target) => InCone(body.position, target);
 
-        bool CanSeePlayer(Vector2 pos, Vector2 target) =>
-            InCone(pos, target) && PlayerVisibility.CanBeSeenBy(this, Vector2.Distance(pos, target), pos);
+        bool CanSeePlayer(Vector2 pos, PlayerController2D player) =>
+            InCone(pos, player.Position) && PlayerVisibility.CanBeSeenBy(player, this, Vector2.Distance(pos, player.Position), pos);
 
         bool InCone(Vector2 pos, Vector2 target)
         {

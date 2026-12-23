@@ -34,7 +34,36 @@ namespace HellSchool
                 return;
             }
             gameObject.SetActive(false);
-            Destroy(gameObject);
+        }
+    }
+
+    /// <summary>The thing the level is about (a confiscated phone): must be taken before the exit opens.</summary>
+    public class ObjectivePickup : Interactable
+    {
+        string action;
+
+        public static void Spawn(Transform parent, Vector2 position, LevelObjective objective)
+        {
+            var go = new GameObject("Objective");
+            go.transform.SetParent(parent, false);
+            go.transform.position = position;
+            go.transform.localScale = Vector3.one * 0.9f;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = TrickSprites.Icon(ItemKind.Phone);
+            sr.sortingOrder = SortingOrders.TapMarker + 1;
+            go.AddComponent<ObjectivePickup>().action = objective.Action;
+        }
+
+        public override string ActionLabel => action;
+        public override string HintId => "Objective";
+        public override string HintText(string key) => key + " — " + action.ToLowerInvariant();
+
+        public override void Interact(PlayerInteraction who)
+        {
+            var gm = GameManager2D.Instance;
+            if (gm == null) return;
+            gm.CompleteObjective(who.Player.Position);
+            gameObject.SetActive(false);
         }
     }
 }

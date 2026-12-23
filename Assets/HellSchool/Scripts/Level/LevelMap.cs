@@ -20,7 +20,8 @@ namespace HellSchool
     }
 
     /// <summary>
-    /// Floor plan of level 1 as ASCII art, top row first. Edit the map here.
+    /// Floor plan of the school as ASCII art, top row first. Edit the map here. All levels use this one floor;
+    /// <see cref="LevelDefinition"/> changes single cells (start, checkpoints, shutters) and says who and what is there.
     ///
     /// Floors (walkable, each has its own colour):
     ///   .  corridor        ,  classroom / gym    :  toilet tiles
@@ -33,6 +34,7 @@ namespace HellSchool
     ///   #  wall            L  lockers            k  cloakroom rack     s  toilet stall
     ///   S  stairs (closed) M  chalkboard         G  trophy case        F  water fountain
     ///   Y  locker with a star (hide inside)      Z  toilet stall with a door (hide inside)
+    ///   N  closed roller shutter (part of the school that is locked on this level)
     /// Low props (block walking only, teachers see over them):
     ///   d  student desk    T  teacher desk       t  cafeteria table    b  bench
     ///   c  counter/cupboard                      w  sink               p  plant
@@ -46,9 +48,15 @@ namespace HellSchool
     /// </summary>
     public static class LevelMap
     {
-        public const string Name = "Уровень 1 · Первый звонок";
+        /// <summary>The level being played; every query below answers for it.</summary>
+        public static LevelDefinition Current { get; private set; } = Levels.All[0];
 
-        public static readonly string[] Rows =
+        public static void Load(LevelDefinition level) => Current = level;
+
+        public static string Name => Current.Name;
+
+        /// <summary>The floor without any level changes.</summary>
+        public static readonly string[] BaseRows =
         {
             "################################################################################",
             "##,,,MMMMMMMMM,,#,,,,,,,,,,,,#,,,MMMMMMM,,#.SSSSSS.################,,,,,,,,,,,,#",
@@ -118,19 +126,19 @@ namespace HellSchool
             new RoomLabel("Выход", new Vector2Int(75, 11), new RectInt(67, 1, 12, 26)),
         };
 
-        public static int Width => Rows[0].Length;
-        public static int Height => Rows.Length;
+        public static int Width => BaseRows[0].Length;
+        public static int Height => BaseRows.Length;
 
         /// <summary>Character at cell (x, y); y = 0 is the BOTTOM row (world-up). Returns '#' outside the map.</summary>
         public static char At(int x, int y)
         {
             if (x < 0 || y < 0 || x >= Width || y >= Height) return '#';
-            return Rows[Height - 1 - y][x];
+            return Current.Cell(x, y);
         }
 
         public static bool IsFloor(char c) => ".,:;~=-".IndexOf(c) >= 0;
         /// <summary>Walls and tall props: they block walking and sight.</summary>
-        public static bool IsTall(char c) => "#LksSMGFYZ".IndexOf(c) >= 0;
+        public static bool IsTall(char c) => "#LksSMGFYZN".IndexOf(c) >= 0;
         /// <summary>Low furniture: blocks walking, not sight.</summary>
         public static bool IsLow(char c) => "dTtbcwpJB".IndexOf(c) >= 0;
     }

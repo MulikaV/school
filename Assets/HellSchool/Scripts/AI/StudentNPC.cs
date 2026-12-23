@@ -11,6 +11,8 @@ namespace HellSchool
         Chatting,
         /// <summary>Strolls between random points of an area.</summary>
         Wandering,
+        /// <summary>One of a few friends who walk a route together at every bell: a crowd to hide in.</summary>
+        Group,
     }
 
     /// <summary>
@@ -21,7 +23,13 @@ namespace HellSchool
     {
         const float WalkSpeed = 1.8f;
 
-        static readonly List<StudentNPC> All = new List<StudentNPC>();
+        /// <summary>As fast as a crouching player, so one can walk along inside the group.</summary>
+        const float GroupSpeed = 2f;
+        const float PuppetCatchUp = 12f;
+
+        static readonly List<StudentNPC> Students = new List<StudentNPC>();
+        /// <summary>Students of the running level in spawn order.</summary>
+        public static IReadOnlyList<StudentNPC> All => Students;
 
         /// <summary>Number of students within <paramref name="radius"/> of a point (crowd hiding, stage 3).</summary>
         public static int IsNear(Vector2 pos, float radius)
@@ -48,13 +56,24 @@ namespace HellSchool
         TeacherAI asked;
         float errandUntil;
         float repathAt;
-        public bool IsFree => errand == Errand.None;
+        public bool IsFree => errand == Errand.None && !BusyOnHost;
+        /// <summary>On the client: the host says this student is on an errand.</summary>
+        public bool BusyOnHost { get; set; }
+
+        // walking a route at the bell
+        int routeIndex;
+        int routeStep = -1;
+        bool onRoute;
+
+        StudentNetState netState;
+        bool hasNetState;
+        bool sitting;
 
         readonly List<Vector2> waypoints = new List<Vector2>();
         int wpIndex;
 
-        void OnEnable() => All.Add(this);
-        void OnDisable() => All.Remove(this);
+        void OnEnable() => Students.Add(this);
+        void OnDisable() => Students.Remove(this);
 
         public void Init(StudentSpawn studentSpawn, CharacterLook look, LevelBuilder2D builder)
         {
@@ -71,14 +90,27 @@ namespace HellSchool
 
             animator = CharacterAnimator2D.Attach(gameObject, look);
             animator.SetMotion(Vector2.zero, facing);
-            if (spawn.Role == StudentRole.Seated) animator.SetSitting(true);
+            if (spawn.Role == StudentRole.Seated) SetSitting(true);
+            if (NetSession.IsClient) body.simulated = false; // moved by the host's messages
+        }
+
+        void SetSitting(bool value)
+        {
+            sitting = value;
+            animator.SetSitting(value);
         }
 
         void Update()
         {
             if (level == null) return;
+            if (NetSession.IsClient)
+            {
+                UpdatePuppet();
+                return;
+            }
             velocity = Vector2.zero;
             if (errand != Errand.None) RunErrand();
+            else if (onRoute) WalkRoute();
             else if (spawn.Role == StudentRole.Wandering) Wander();
             else Idle();
             animator.SetMotion(velocity, facing);
@@ -90,9 +122,68 @@ namespace HellSchool
                 body.MovePosition(body.position + velocity * Time.fixedDeltaTime);
         }
 
+        // ---------------------------------------------------------------- bell
+
+        /// <summary>The bell rings: a group walks to the other end of its route.</summary>
+        public void OnBell()
+        {
+            if (spawn.Role != StudentRole.Group || errand != Errand.None || onRoute) return;
+            routeStep = -routeStep;
+            routeIndex += routeStep;
+            onRoute = StartRouteLeg();
+        }
+
+        bool StartRouteLeg()
+        {
+            if (!PathTo(spawn.Route[routeIndex])) return false;
+            // keep the own place in the group, but do not brush along the walls
+            for (int i = 0; i < waypoints.Count; i++)
+                if (level.IsWalkable(level.WorldToCell(waypoints[i] + spawn.Offset * 1.4f))) waypoints[i] += spawn.Offset;
+            return true;
+        }
+
+        void WalkRoute()
+        {
+            if (!Step(GroupSpeed)) return;
+            int next = routeIndex + routeStep;
+            if (next >= 0 && next < spawn.Route.Length)
+            {
+                routeIndex = next;
+                onRoute = StartRouteLeg();
+                return;
+            }
+            onRoute = false;
+            facing = homeFacing;
+        }
+
+        // ---------------------------------------------------------------- network
+
+        public StudentNetState CaptureNet() => new StudentNetState
+        {
+            Position = body.position,
+            Facing = facing,
+            Speed = velocity.magnitude,
+            Sitting = sitting,
+        };
+
+        public void ApplyNet(StudentNetState state)
+        {
+            if (!hasNetState || ((Vector2)transform.position - state.Position).sqrMagnitude > 9f) transform.position = state.Position;
+            netState = state;
+            hasNetState = true;
+            if (state.Sitting != sitting) SetSitting(state.Sitting);
+        }
+
+        void UpdatePuppet()
+        {
+            if (!hasNetState) return;
+            transform.position = Vector2.Lerp(transform.position, netState.Position, 1f - Mathf.Exp(-PuppetCatchUp * Time.deltaTime));
+            animator.SetMotion(netState.Facing * netState.Speed, netState.Facing);
+        }
+
         // ---------------------------------------------------------------- errands
 
-        Vector2 Home => level.CellToWorld(spawn.Cell) + spawn.Offset;
+        Vector2 Home => level.CellToWorld(spawn.Route != null ? spawn.Route[routeIndex] : spawn.Cell) + spawn.Offset;
 
         /// <summary>Walks up to the teacher and keeps them busy with a question.</summary>
         public void AskTeacher(TeacherAI teacher)
@@ -120,11 +211,12 @@ namespace HellSchool
         void StartErrand(Errand kind, float seconds)
         {
             errand = kind;
+            onRoute = false;
             errandUntil = Time.time + seconds;
             asked = null;
             waypoints.Clear();
             wpIndex = 0;
-            if (spawn.Role == StudentRole.Seated) animator.SetSitting(false);
+            if (spawn.Role == StudentRole.Seated) SetSitting(false);
         }
 
         void FinishErrand()
@@ -135,14 +227,14 @@ namespace HellSchool
             wpIndex = 0;
             facing = homeFacing;
             timer = Random.Range(1f, 4f);
-            if (spawn.Role == StudentRole.Seated) animator.SetSitting(true);
+            if (spawn.Role == StudentRole.Seated) SetSitting(true);
         }
 
         void GoHome()
         {
             errand = Errand.Home;
             asked = null;
-            var cell = level.NearestWalkable(spawn.Cell);
+            var cell = level.NearestWalkable(level.WorldToCell(Home));
             if (cell.HasValue && PathTo(cell.Value)) waypoints.Add(Home);
             else { waypoints.Clear(); waypoints.Add(Home); wpIndex = 0; }
         }
